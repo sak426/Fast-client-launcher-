@@ -296,8 +296,23 @@ fun AnshLauncherApp() {
 
     fun launchCurrentProfile(serverAddress: String? = null) {
         sessionsCount += 1
-        val msg = AnshActions.prepareAndLaunchProfile(context, activeProfile, activeAccount, settings)
-        launchBannerText = if (serverAddress != null) "Server: $serverAddress • $msg" else msg
+        val spec = AnshGameEngine.buildLaunchSpec(
+            context = context,
+            profile = activeProfile,
+            account = activeAccount,
+            settings = settings,
+            controlPreset = activeControlPreset
+        )
+        val manifestFile = AnshGameEngine.writeLaunchManifest(context, spec)
+        val handedOff = AnshGameEngine.tryLaunchExternalRuntime(context, spec)
+
+        val serverPrefix = if (serverAddress != null) "Server: $serverAddress • " else ""
+        val sodiumNote = if (spec.bundledSodiumReady) " • Sodium ready" else ""
+        launchBannerText = if (handedOff) {
+            "${serverPrefix}Launched runtime for ${activeProfile.name}$sodiumNote"
+        } else {
+            "${serverPrefix}Manifest ready (${manifestFile.name}) for ${activeProfile.name}$sodiumNote"
+        }
         Toast.makeText(context, launchBannerText, Toast.LENGTH_LONG).show()
     }
 
@@ -1020,7 +1035,9 @@ fun LooksScreen(activeAccount: McAccount, equippedCapeId: String, equippedCosmet
     var activeCategory by remember { mutableStateOf("Capes") }
     val itemsInCategory = AnshDefaults.defaultLooks.filter { it.category == activeCategory }
     val equippedId = when (activeCategory) { "Capes" -> equippedCapeId; "Cosmetics" -> equippedCosmeticId; else -> equippedSkinId }
-    val equippedItem = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedId }
+    val equippedItem = remember(activeCategory, equippedCapeId, equippedCosmeticId, equippedSkinId) {
+        AnshDefaults.defaultLooks.firstOrNull { it.id == equippedId }
+    }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(modifier = Modifier.weight(1.8f).fillMaxHeight()) {
