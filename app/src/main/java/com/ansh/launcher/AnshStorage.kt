@@ -42,20 +42,15 @@ data class AnshSavedState(
 
 object AnshControlDefaults {
     fun defaultButtons(): List<ControlButtonData> = listOf(
-        // Left D-Pad (Movement)
         ControlButtonData("btn_w", "W", "KEY_W", 0.11f, 0.50f, 52f, 52f, 0.72f),
         ControlButtonData("btn_a", "A", "KEY_A", 0.04f, 0.65f, 52f, 52f, 0.72f),
         ControlButtonData("btn_s", "S", "KEY_S", 0.11f, 0.80f, 52f, 52f, 0.72f),
         ControlButtonData("btn_d", "D", "KEY_D", 0.18f, 0.65f, 52f, 52f, 0.72f),
         ControlButtonData("btn_sneak", "SHIFT", "KEY_LSHIFT", 0.11f, 0.65f, 52f, 52f, 0.68f),
-
-        // Right Action Buttons (PvP & Jump)
         ControlButtonData("btn_pri", "PRI", "MOUSE_LEFT", 0.78f, 0.56f, 60f, 60f, 0.78f, 0xFF2B201A),
         ControlButtonData("btn_sec", "SEC", "MOUSE_RIGHT", 0.88f, 0.56f, 60f, 60f, 0.78f, 0xFF1F2430),
         ControlButtonData("btn_jump", "JUMP", "KEY_SPACE", 0.84f, 0.76f, 66f, 56f, 0.78f, 0xFF2B201A),
         ControlButtonData("btn_sprint", "CTRL", "KEY_LCTRL", 0.73f, 0.76f, 54f, 48f, 0.70f),
-
-        // Top Utility Row (Mojo / Pojav style)
         ControlButtonData("btn_esc", "ESC", "KEY_ESC", 0.03f, 0.05f, 48f, 36f, 0.68f),
         ControlButtonData("btn_chat", "CHAT", "KEY_T", 0.12f, 0.05f, 54f, 36f, 0.68f),
         ControlButtonData("btn_tab", "TAB", "KEY_TAB", 0.22f, 0.05f, 48f, 36f, 0.68f),
@@ -92,7 +87,6 @@ object AnshStorage {
         try {
             val root = JSONObject()
 
-            // Accounts
             val accArr = JSONArray()
             state.accounts.forEach { acc ->
                 accArr.put(JSONObject().apply {
@@ -108,7 +102,6 @@ object AnshStorage {
             root.put("accounts", accArr)
             root.put("activeAccountIndex", state.activeAccountIndex)
 
-            // Profiles
             val profArr = JSONArray()
             state.profiles.forEach { prof ->
                 val modsArr = JSONArray()
@@ -131,7 +124,6 @@ object AnshStorage {
             root.put("profiles", profArr)
             root.put("activeProfileIndex", state.activeProfileIndex)
 
-            // Servers
             val srvArr = JSONArray()
             state.servers.forEach { srv ->
                 srvArr.put(JSONObject().apply {
@@ -139,11 +131,12 @@ object AnshStorage {
                     put("address", srv.address)
                     put("tag", srv.tag)
                     put("accentHex", srv.accentHex)
+                    put("iconGlyph", srv.iconGlyph)
+                    put("customIconPath", srv.customIconPath ?: "")
                 })
             }
             root.put("servers", srvArr)
 
-            // Friends
             val frArr = JSONArray()
             state.friends.forEach { fr ->
                 frArr.put(JSONObject().apply {
@@ -154,7 +147,6 @@ object AnshStorage {
             }
             root.put("friends", frArr)
 
-            // Chat Messages
             val msgArr = JSONArray()
             state.chatMessages.takeLast(100).forEach { msg ->
                 msgArr.put(JSONObject().apply {
@@ -166,12 +158,10 @@ object AnshStorage {
             }
             root.put("chatMessages", msgArr)
 
-            // Looks
             root.put("equippedCapeId", state.equippedCapeId)
             root.put("equippedCosmeticId", state.equippedCosmeticId)
             root.put("equippedSkinId", state.equippedSkinId)
 
-            // Settings
             root.put("settings", JSONObject().apply {
                 put("ramMb", state.settings.ramMb)
                 put("renderer", state.settings.renderer)
@@ -185,7 +175,6 @@ object AnshStorage {
 
             root.put("sessionsCount", state.sessionsCount)
 
-            // Control Presets
             val presetsArr = JSONArray()
             state.controlPresets.forEach { preset ->
                 presetsArr.put(presetToJson(preset))
@@ -204,9 +193,8 @@ object AnshStorage {
     fun loadState(context: Context): AnshSavedState {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_STATE_JSON, null)
-        if (raw.isNullOrBlank()) {
-            return defaultSavedState()
-        }
+        if (raw.isNullOrBlank()) return defaultSavedState()
+
         return try {
             val root = JSONObject(raw)
 
@@ -215,10 +203,7 @@ object AnshStorage {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val legacyMs = o.optBoolean("isMicrosoft", false)
-                    val type = o.optString(
-                        "accountType",
-                        if (legacyMs) "Microsoft" else "Offline"
-                    )
+                    val type = o.optString("accountType", if (legacyMs) "Microsoft" else "Offline")
                     val skinPath = o.optString("customSkinPath", "").ifBlank { null }
                     val skinUrl = o.optString("customSkinUrl", "").ifBlank { null }
                     accounts.add(
@@ -271,12 +256,17 @@ object AnshStorage {
             root.optJSONArray("servers")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val name = o.optString("name", "Banana SMP")
+                    val glyph = o.optString("iconGlyph", if (name.equals("Banana SMP", true)) "🍌" else "")
+                    val iconPath = o.optString("customIconPath", "").ifBlank { null }
                     servers.add(
                         McServer(
-                            name = o.optString("name", "Banana SMP"),
+                            name = name,
                             address = o.optString("address", "play.bananasmp.net"),
                             tag = o.optString("tag", "SMP"),
-                            accentHex = o.optLong("accentHex", 0xFFFACC15)
+                            accentHex = o.optLong("accentHex", 0xFFFACC15),
+                            iconGlyph = glyph,
+                            customIconPath = iconPath
                         )
                     )
                 }
@@ -324,9 +314,7 @@ object AnshStorage {
                     fpsBoostMode = sObj.optBoolean("fpsBoostMode", true),
                     customTitleScreen = sObj.optBoolean("customTitleScreen", true)
                 )
-            } else {
-                LauncherSettings()
-            }
+            } else LauncherSettings()
 
             val presets = mutableListOf<ControlPreset>()
             root.optJSONArray("controlPresets")?.let { arr ->
