@@ -129,7 +129,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.1.0")
+                setRequestProperty("User-Agent", "AnshLauncher/1.1.1")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -274,7 +274,7 @@ fun AnshSkin3DViewer(
     isSlim: Boolean = false,
     capeColorHex: Long? = null,
     capeUsesLogo: Boolean = false,
-    showCape: Boolean = true,
+    showCape: Boolean = false,
     pose: SkinPose = SkinPose.IDLE,
     initialYawDeg: Float = 22f,
     autoRotate: Boolean = false
@@ -290,13 +290,8 @@ fun AnshSkin3DViewer(
         buildSkinPack(skinBitmap, isSlim)
     }
 
-    val capeBitmap = remember(capeColorHex, capeUsesLogo, showCape) {
-        if (showCape && capeColorHex != null) {
-            AnshSkinLoader.createCapeTexture(context, capeColorHex, capeUsesLogo)
-        } else {
-            null
-        }
-    }
+    // Cape temporarily disabled until we rebuild its 3D transform cleanly
+    val capeBitmap: Bitmap? = null
 
     var yawRad by remember(initialYawDeg) { mutableFloatStateOf((initialYawDeg * PI / 180.0).toFloat()) }
     var pitchRad by remember { mutableFloatStateOf(-0.08f) }
@@ -440,7 +435,6 @@ fun AnshSkin3DViewer(
             val leftArmZ: Float
             val rightLegX: Float
             val leftLegX: Float
-            val capeAngleX: Float
 
             when (pose) {
                 SkinPose.WALK -> {
@@ -451,7 +445,6 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.05f
                     rightLegX = -swing
                     leftLegX = swing
-                    capeAngleX = 0.30f + (sin(animTime * 4.4f) * 0.05f)
                 }
                 SkinPose.WAVE -> {
                     rightArmX = -2.15f
@@ -460,7 +453,6 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.22f + sin(animTime * 1.5f) * 0.03f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.05f
@@ -470,7 +462,6 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f - breath * 0.3f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.24f + sin(animTime * 1.4f) * 0.03f
                 }
             }
 
@@ -490,42 +481,10 @@ fun AnshSkin3DViewer(
 
             bodyQuads.sortBy { it.avgZ }
 
-            // Vanilla-like cape anchored at upper back, hanging outward behind torso/legs
-            val backNormalWorld = transformGlobal(Vec3(0f, 0f, -1f))
-            var capeQuad: RenderQuad? = null
-            if (capeBitmap != null && backNormalWorld.z > 0.1f) {
-                val hw = 4.6f
-                val h = 15.4f
-                val cX = cos(capeAngleX)
-                val sX = sin(capeAngleX)
-                val pivot = Vec3(0f, -9.6f, -2.35f)
-
-                fun capePt(lx: Float, ly: Float, lz: Float): Vec3 {
-                    val y1 = ly * cX - lz * sX
-                    val z1 = ly * sX + lz * cX
-                    return transformGlobal(Vec3(pivot.x + lx, pivot.y + y1, pivot.z + z1))
-                }
-
-                val cTL = capePt(-hw, 0f, -0.35f)
-                val cTR = capePt(+hw, 0f, -0.35f)
-                val cBR = capePt(+hw, h, -0.35f)
-                val cBL = capePt(-hw, h, -0.35f)
-
-                capeQuad = RenderQuad(
-                    p0 = project(cTL),
-                    p1 = project(cTR),
-                    p2 = project(cBR),
-                    p3 = project(cBL),
-                    avgZ = 999f,
-                    bitmap = capeBitmap,
-                    shade = 0.98f
-                )
-            }
-
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
 
-                fun drawQuad(q: RenderQuad) {
+                for (q in bodyQuads) {
                     val bw = q.bitmap.width.toFloat()
                     val bh = q.bitmap.height.toFloat()
                     val src = floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh)
@@ -548,12 +507,6 @@ fun AnshSkin3DViewer(
                         native.drawPath(quadPath, shadePaint)
                     }
                 }
-
-                for (q in bodyQuads) {
-                    drawQuad(q)
-                }
-
-                capeQuad?.let { drawQuad(it) }
             }
         }
     }
