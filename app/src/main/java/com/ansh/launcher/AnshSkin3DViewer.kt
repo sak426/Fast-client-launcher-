@@ -129,7 +129,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.1.1")
+                setRequestProperty("User-Agent", "AnshLauncher/1.1.2")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -438,35 +438,35 @@ fun AnshSkin3DViewer(
 
             when (pose) {
                 SkinPose.WALK -> {
-                    val swing = sin(animTime * 2.2f) * 0.50f
+                    val swing = sin(animTime * 2.2f) * 0.48f
                     rightArmX = swing
                     leftArmX = -swing
-                    rightArmZ = 0.05f
-                    leftArmZ = -0.05f
+                    rightArmZ = 0.14f
+                    leftArmZ = -0.14f
                     rightLegX = -swing
                     leftLegX = swing
                 }
                 SkinPose.WAVE -> {
-                    rightArmX = -2.15f
+                    rightArmX = -1.75f
                     leftArmX = sin(animTime) * 0.06f
-                    rightArmZ = 0.65f + sin(animTime * 3.8f) * 0.18f
-                    leftArmZ = -0.06f
+                    rightArmZ = 0.42f + sin(animTime * 3.5f) * 0.12f
+                    leftArmZ = -0.12f
                     rightLegX = 0f
                     leftLegX = 0f
                 }
                 SkinPose.IDLE -> {
-                    val breath = sin(animTime * 1.2f) * 0.05f
+                    val breath = sin(animTime * 1.2f) * 0.04f
                     rightArmX = breath
                     leftArmX = -breath
-                    rightArmZ = 0.06f + breath * 0.3f
-                    leftArmZ = -0.06f - breath * 0.3f
+                    rightArmZ = 0.12f + breath * 0.25f
+                    leftArmZ = -0.12f - breath * 0.25f
                     rightLegX = 0f
                     leftLegX = 0f
                 }
             }
 
             val armW = if (isSlim) 3f else 4f
-            val armOffsetX = 4f + armW / 2f
+            val armOffsetX = 4f + armW / 2f + 0.2f
 
             addCuboid(8f, 8f, 8f, Vec3(0f, -10f, 0f), Vec3(0f, -4f, 0f), 0f, 0f, skinPack.head, biasZ = 0.2f)
             skinPack.hat?.let { hatFaces ->
@@ -474,8 +474,8 @@ fun AnshSkin3DViewer(
             }
 
             addCuboid(8f, 12f, 4f, Vec3(0f, -4f, 0f), Vec3(0f, 0f, 0f), 0f, 0f, skinPack.body, biasZ = 0.1f)
-            addCuboid(armW, 12f, 4f, Vec3(-armOffsetX, -8f, 0f), Vec3(0f, 4f, 0f), rightArmX, rightArmZ, skinPack.rightArm, biasZ = 0.15f)
-            addCuboid(armW, 12f, 4f, Vec3(armOffsetX, -8f, 0f), Vec3(0f, 4f, 0f), leftArmX, leftArmZ, skinPack.leftArm, biasZ = 0.15f)
+            addCuboid(armW, 12f, 4f, Vec3(-armOffsetX, -8.4f, 0f), Vec3(0f, 4.4f, 0f), rightArmX, rightArmZ, skinPack.rightArm, biasZ = 0.18f)
+            addCuboid(armW, 12f, 4f, Vec3(armOffsetX, -8.4f, 0f), Vec3(0f, 4.4f, 0f), leftArmX, leftArmZ, skinPack.leftArm, biasZ = 0.18f)
             addCuboid(4f, 12f, 4f, Vec3(-2f, 2f, 0f), Vec3(0f, 6f, 0f), rightLegX, 0f, skinPack.rightLeg, biasZ = 0.05f)
             addCuboid(4f, 12f, 4f, Vec3(2f, 2f, 0f), Vec3(0f, 6f, 0f), leftLegX, 0f, skinPack.leftLeg, biasZ = 0.05f)
 
