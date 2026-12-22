@@ -33,7 +33,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 enum class SkinPose(val label: String) {
@@ -130,7 +129,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.6")
+                setRequestProperty("User-Agent", "AnshLauncher/1.0.7")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -203,8 +202,8 @@ object AnshSkinLoader {
         c.drawColor(intColor)
 
         paint.style = AndroidPaint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = AndroidColor.argb(140, 255, 255, 255)
+        paint.strokeWidth = 4f
+        paint.color = AndroidColor.argb(180, 255, 255, 255)
         c.drawRect(2f, 2f, 62f, 94f, paint)
 
         if (usesLogo) {
@@ -347,8 +346,8 @@ fun AnshSkin3DViewer(
             val cx = size.width / 2f
             val cy = size.height / 2f
             val minDim = size.width.coerceAtMost(size.height)
-            val camDist = 96f
-            val fov = minDim * 2.25f
+            val camDist = 98f
+            val fov = minDim * 2.20f
 
             val cosY = cos(yawRad)
             val sinY = sin(yawRad)
@@ -369,7 +368,7 @@ fun AnshSkin3DViewer(
                 return Vec2(cx + v.x * s, cy + v.y * s)
             }
 
-            val quads = ArrayList<RenderQuad>(48)
+            val bodyQuads = ArrayList<RenderQuad>(42)
 
             fun addFace(v0: Vec3, v1: Vec3, v2: Vec3, v3: Vec3, bmp: Bitmap, shade: Float, biasZ: Float = 0f) {
                 val p0 = project(v0)
@@ -379,7 +378,7 @@ fun AnshSkin3DViewer(
                 val cross = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x)
                 if (cross > 0.5f) {
                     val avgZ = ((v0.z + v1.z + v2.z + v3.z) * 0.25f) + biasZ
-                    quads.add(RenderQuad(p0, p1, p2, p3, avgZ, bmp, shade))
+                    bodyQuads.add(RenderQuad(p0, p1, p2, p3, avgZ, bmp, shade))
                 }
             }
 
@@ -452,7 +451,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.05f
                     rightLegX = -swing
                     leftLegX = swing
-                    capeAngleX = 0.36f + (sin(animTime * 4.4f) * 0.07f)
+                    capeAngleX = 0.46f + (sin(animTime * 4.4f) * 0.06f)
                 }
                 SkinPose.WAVE -> {
                     rightArmX = -2.15f
@@ -461,7 +460,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.24f + sin(animTime * 1.5f) * 0.03f
+                    capeAngleX = 0.36f + sin(animTime * 1.5f) * 0.03f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.05f
@@ -471,7 +470,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f - breath * 0.3f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.26f + sin(animTime * 1.4f) * 0.03f
+                    capeAngleX = 0.42f + sin(animTime * 1.4f) * 0.03f
                 }
             }
 
@@ -489,13 +488,16 @@ fun AnshSkin3DViewer(
             addCuboid(4f, 12f, 4f, Vec3(-2f, 2f, 0f), Vec3(0f, 6f, 0f), rightLegX, 0f, skinPack.rightLeg, biasZ = 0.05f)
             addCuboid(4f, 12f, 4f, Vec3(2f, 2f, 0f), Vec3(0f, 6f, 0f), leftLegX, 0f, skinPack.leftLeg, biasZ = 0.05f)
 
-            // Cape anchored behind torso with depth guard so it never cuts across front skin
+            bodyQuads.sortBy { it.avgZ }
+
+            // Compute cape quad separately so it never clips into body/legs
+            var capeQuad: RenderQuad? = null
             if (capeBitmap != null) {
-                val hw = 4.5f
-                val h = 14.5f
+                val hw = 4.6f
+                val h = 14.8f
                 val cX = cos(capeAngleX)
                 val sX = sin(capeAngleX)
-                val pivot = Vec3(0f, -9.8f, -3.4f)
+                val pivot = Vec3(0f, -9.8f, -3.9f)
 
                 fun capePt(lx: Float, ly: Float, lz: Float): Vec3 {
                     val y1 = ly * cX - lz * sX
@@ -513,21 +515,17 @@ fun AnshSkin3DViewer(
                 val p2 = project(cBR)
                 val p3 = project(cBL)
 
-                val backNormal = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x)
-                val bodyBackZ = transformGlobal(Vec3(0f, -4f, -2.1f)).z
-                val capeZ = ((cTL.z + cTR.z + cBL.z + cBR.z) * 0.25f)
-
-                if (capeZ <= bodyBackZ + 1.2f || backNormal < 0f) {
-                    val sortZ = min(bodyBackZ - 0.8f, capeZ - 0.6f)
-                    quads.add(RenderQuad(p0, p1, p2, p3, sortZ, capeBitmap, 0.98f))
+                val capeCenter = transformGlobal(Vec3(0f, -2.5f, -5.2f))
+                val bodyCenter = transformGlobal(Vec3(0f, -2.5f, 0f))
+                if (capeCenter.z <= bodyCenter.z + 0.6f) {
+                    capeQuad = RenderQuad(p0, p1, p2, p3, capeCenter.z, capeBitmap, 0.98f)
                 }
             }
 
-            quads.sortBy { it.avgZ }
-
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
-                for (q in quads) {
+
+                fun drawQuad(q: RenderQuad) {
                     val bw = q.bitmap.width.toFloat()
                     val bh = q.bitmap.height.toFloat()
                     val src = floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh)
@@ -549,6 +547,20 @@ fun AnshSkin3DViewer(
                         quadPath.close()
                         native.drawPath(quadPath, shadePaint)
                     }
+                }
+
+                // Draw cape behind body when behind camera, else in front of body for back-view clarity
+                val cq = capeQuad
+                if (cq != null && cq.avgZ < 0f) {
+                    drawQuad(cq)
+                }
+
+                for (q in bodyQuads) {
+                    drawQuad(q)
+                }
+
+                if (cq != null && cq.avgZ >= 0f) {
+                    drawQuad(cq)
                 }
             }
         }
