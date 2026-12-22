@@ -129,7 +129,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.7")
+                setRequestProperty("User-Agent", "AnshLauncher/1.0.8")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -451,7 +451,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.05f
                     rightLegX = -swing
                     leftLegX = swing
-                    capeAngleX = 0.46f + (sin(animTime * 4.4f) * 0.06f)
+                    capeAngleX = 0.50f + (sin(animTime * 4.4f) * 0.05f)
                 }
                 SkinPose.WAVE -> {
                     rightArmX = -2.15f
@@ -460,7 +460,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.36f + sin(animTime * 1.5f) * 0.03f
+                    capeAngleX = 0.42f + sin(animTime * 1.5f) * 0.03f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.05f
@@ -470,7 +470,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f - breath * 0.3f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.42f + sin(animTime * 1.4f) * 0.03f
+                    capeAngleX = 0.48f + sin(animTime * 1.4f) * 0.03f
                 }
             }
 
@@ -490,14 +490,15 @@ fun AnshSkin3DViewer(
 
             bodyQuads.sortBy { it.avgZ }
 
-            // Compute cape quad separately so it never clips into body/legs
+            // Only draw cape when body's back normal faces toward the camera so it never clips into skin
+            val backNormalWorld = transformGlobal(Vec3(0f, 0f, -1f))
             var capeQuad: RenderQuad? = null
-            if (capeBitmap != null) {
-                val hw = 4.6f
-                val h = 14.8f
+            if (capeBitmap != null && backNormalWorld.z > 0.25f) {
+                val hw = 4.5f
+                val h = 14.5f
                 val cX = cos(capeAngleX)
                 val sX = sin(capeAngleX)
-                val pivot = Vec3(0f, -9.8f, -3.9f)
+                val pivot = Vec3(0f, -9.8f, -4.2f)
 
                 fun capePt(lx: Float, ly: Float, lz: Float): Vec3 {
                     val y1 = ly * cX - lz * sX
@@ -510,16 +511,15 @@ fun AnshSkin3DViewer(
                 val cBR = capePt(+hw, h, -0.5f)
                 val cBL = capePt(-hw, h, -0.5f)
 
-                val p0 = project(cTL)
-                val p1 = project(cTR)
-                val p2 = project(cBR)
-                val p3 = project(cBL)
-
-                val capeCenter = transformGlobal(Vec3(0f, -2.5f, -5.2f))
-                val bodyCenter = transformGlobal(Vec3(0f, -2.5f, 0f))
-                if (capeCenter.z <= bodyCenter.z + 0.6f) {
-                    capeQuad = RenderQuad(p0, p1, p2, p3, capeCenter.z, capeBitmap, 0.98f)
-                }
+                capeQuad = RenderQuad(
+                    p0 = project(cTL),
+                    p1 = project(cTR),
+                    p2 = project(cBR),
+                    p3 = project(cBL),
+                    avgZ = 999f,
+                    bitmap = capeBitmap,
+                    shade = 0.98f
+                )
             }
 
             drawIntoCanvas { canvas ->
@@ -549,19 +549,11 @@ fun AnshSkin3DViewer(
                     }
                 }
 
-                // Draw cape behind body when behind camera, else in front of body for back-view clarity
-                val cq = capeQuad
-                if (cq != null && cq.avgZ < 0f) {
-                    drawQuad(cq)
-                }
-
                 for (q in bodyQuads) {
                     drawQuad(q)
                 }
 
-                if (cq != null && cq.avgZ >= 0f) {
-                    drawQuad(cq)
-                }
+                capeQuad?.let { drawQuad(it) }
             }
         }
     }
