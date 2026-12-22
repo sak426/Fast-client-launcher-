@@ -3,12 +3,14 @@ package com.ansh.launcher
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -16,9 +18,23 @@ import java.util.Locale
 
 object AnshConfig {
     const val APP_NAME = "ANSH LAUNCHER"
-    const val APP_VERSION = "v1.0.0"
+    const val APP_VERSION = "v1.0.2"
     const val DISCORD_URL = "https://discord.gg/xgHjk5h2aq"
     const val DEFAULT_MC_VERSION = "1.21.11"
+    const val BUNDLED_FPS_MOD_ASSET = "mods/ansh-sodium.jar"
+    const val BUNDLED_FPS_MOD_FILENAME = "ansh-sodium.jar"
+
+    // Ansh Sodium works ONLY on Fabric 1.21 to 1.21.11
+    fun isAnshSodiumSupported(mcVersion: String, loader: String): Boolean {
+        if (!loader.equals("Fabric", ignoreCase = true)) return false
+        val v = mcVersion.trim()
+        if (v == "1.21") return true
+        if (v.startsWith("1.21.")) {
+            val patch = v.removePrefix("1.21.").toIntOrNull() ?: return false
+            return patch in 1..11
+        }
+        return false
+    }
 }
 
 object AnshColors {
@@ -56,7 +72,7 @@ enum class NavTab(val label: String) {
 data class McAccount(
     val username: String,
     val isMicrosoft: Boolean = false,
-    val status: String = "Online"
+    val status: String = "Ready"
 ) {
     val headUrl: String
         get() = "https://mc-heads.net/avatar/${username.ifBlank { "Steve" }}/64"
@@ -68,7 +84,8 @@ data class McAccount(
 data class ProfileMod(
     val name: String,
     val version: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val isBundledFpsMod: Boolean = false
 )
 
 data class McProfile(
@@ -94,7 +111,6 @@ data class ModrinthProject(
 data class McServer(
     val name: String,
     val address: String,
-    val onlinePlayers: Int,
     val tag: String,
     val accentHex: Long
 )
@@ -102,10 +118,10 @@ data class McServer(
 data class FriendStatus(
     val name: String,
     val activity: String,
-    val isOnline: Boolean
+    val isOnline: Boolean = true
 ) {
     val headUrl: String
-        get() = "https://mc-heads.net/avatar/$name/64"
+        get() = "https://mc-heads.net/avatar/${name.ifBlank { "Steve" }}/64"
 }
 
 data class ChatMessage(
@@ -134,108 +150,43 @@ data class LauncherSettings(
     val customTitleScreen: Boolean = true
 )
 
-data class PlaytimeDay(
-    val label: String,
-    val minutes: Int
-)
-
-data class LeaderboardEntry(
-    val rank: Int,
-    val name: String,
-    val playtimeText: String,
-    val isCurrentUser: Boolean = false
-)
-
 object AnshDefaults {
     val defaultAccounts = listOf(
-        McAccount(username = "Ansh", isMicrosoft = false, status = "Ready to Play")
+        McAccount(username = "Ansh", isMicrosoft = false, status = "Ready")
     )
 
+    // Only ONE pre-created profile (1.21.11 Fabric) with bundled Ansh Sodium FPS mod
     val defaultProfiles = listOf(
         McProfile(
-            id = "p1",
+            id = "p_1_21_11",
             name = "1.21.11-Fabric",
             mcVersion = "1.21.11",
             loader = "Fabric",
             mods = listOf(
-                ProfileMod("Fabric API", "0.141.7", true),
-                ProfileMod("Sodium", "0.6.5", true),
-                ProfileMod("Iris Shaders", "1.8.4", true),
-                ProfileMod("Entity Culling", "1.7.2", true),
-                ProfileMod("FerriteCore", "7.1.0", true),
-                ProfileMod("Lithium", "0.14.6", true),
-                ProfileMod("Mod Menu", "13.0.1", true)
+                ProfileMod(
+                    name = "Ansh Sodium (FPS Boost)",
+                    version = "1.21 - 1.21.11",
+                    enabled = true,
+                    isBundledFpsMod = true
+                )
             )
-        ),
-        McProfile(
-            id = "p2",
-            name = "1.21.4-PvP",
-            mcVersion = "1.21.4",
-            loader = "Fabric",
-            mods = listOf(
-                ProfileMod("Fabric API", "0.115.0", true),
-                ProfileMod("Sodium", "0.6.3", true),
-                ProfileMod("ImmediatelyFast", "1.3.4", true)
-            )
-        ),
-        McProfile(
-            id = "p3",
-            name = "1.20.4-SMP",
-            mcVersion = "1.20.4",
-            loader = "Fabric",
-            mods = listOf(
-                ProfileMod("Fabric API", "0.97.0", true),
-                ProfileMod("Sodium", "0.5.8", true)
-            )
-        ),
-        McProfile(
-            id = "p4",
-            name = "1.8.9-Classic",
-            mcVersion = "1.8.9",
-            loader = "Vanilla",
-            mods = emptyList()
         )
     )
 
     val fallbackVersions = listOf(
-        "1.21.11", "1.21.5", "1.21.4", "1.21.1",
-        "1.20.6", "1.20.4", "1.20.1",
-        "1.19.4", "1.18.2", "1.16.5", "1.12.2", "1.8.9"
+        "1.21.11", "1.21.10", "1.21.9", "1.21.8", "1.21.7", "1.21.6",
+        "1.21.5", "1.21.4", "1.21.3", "1.21.2", "1.21.1", "1.21",
+        "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2", "1.8.9"
     )
 
-    val defaultMods = listOf(
-        ModrinthProject("fabric-api", "Fabric API", "Essential hooks for Fabric mods.", "modmuss50", 299100000L, "", "Fabric", "mod", true),
-        ModrinthProject("sodium", "Sodium", "Modern rendering engine & massive FPS boost.", "jellysquid3", 262700000L, "", "Fabric +1", "mod", true),
-        ModrinthProject("iris", "Iris Shaders", "Modern shaders mod compatible with Sodium.", "coderbot", 201300000L, "", "Fabric +1", "mod", true),
-        ModrinthProject("entityculling", "Entity Culling", "Skips rendering hidden blocks & entities.", "tr7zw", 197800000L, "", "Fabric +2", "mod", true),
-        ModrinthProject("cloth-config", "Cloth Config API", "Client config screen API for mods.", "shedaniel", 193000000L, "", "Fabric +2", "mod", false),
-        ModrinthProject("ferrite-core", "FerriteCore", "Reduces Minecraft RAM usage drastically.", "malte0811", 174000000L, "", "Fabric +2", "mod", true),
-        ModrinthProject("modmenu", "Mod Menu", "Adds a clean mods list screen.", "Prospector", 167700000L, "", "Fabric", "mod", true),
-        ModrinthProject("lithium", "Lithium", "General-purpose game logic optimizer.", "jellysquid3", 150300000L, "", "Fabric +1", "mod", true),
-        ModrinthProject("immediatelyfast", "ImmediatelyFast", "Speeds up HUD, text, and entity rendering.", "RK_01", 143500000L, "", "Fabric +2", "mod", false),
-        ModrinthProject("yacl", "YetAnotherConfigLib (YACL)", "Modern configuration library.", "isXander", 140100000L, "", "Fabric +2", "mod", false),
-        ModrinthProject("xaeros-minimap", "Xaero's Minimap", "Clean in-game minimap with waypoints.", "xaero96", 124100000L, "", "Fabric +2", "mod", false),
-        ModrinthProject("sodium-extra", "Sodium Extra", "Extra video & particle controls for Sodium.", "FlashyReese", 111500000L, "", "Fabric +1", "mod", false)
-    )
-
+    // Only Banana SMP pre-added; players add other servers themselves
     val defaultServers = listOf(
-        McServer("Ansh Official SMP", "play.anshlauncher.net", 248, "Featured", 0xFFFF7A1A),
-        McServer("Aura SMP", "play.aurasmp.fun", 184, "Survival", 0xFF22C55E),
-        McServer("MossPvP", "play.mosspvp.net", 96, "PvP", 0xFF3B82F6),
-        McServer("FuryMC", "mc.furymc.org", 62, "Lifesteal", 0xFFEF4444)
-    )
-
-    val defaultFriends = listOf(
-        FriendStatus("TechnoAnsh", "Playing Ansh Official SMP", true),
-        FriendStatus("Vajun_MC", "Main Menu", true),
-        FriendStatus("R4yanox", "Playing Aura SMP", true),
-        FriendStatus("KiraPvP", "Do Not Disturb", false)
-    )
-
-    val defaultMessages = listOf(
-        ChatMessage("TechnoAnsh", "Bro Ansh Launcher 1.21.11 pe kitna smooth chal raha hai!", "10:42 AM", false),
-        ChatMessage("Ansh", "Haan bhai Sodium + Lithium built-in profile hai 🔥", "10:43 AM", true),
-        ChatMessage("Vajun_MC", "Discord server join kar liya, Ansh Cape claim karna hai!", "10:45 AM", false)
+        McServer(
+            name = "Banana SMP",
+            address = "play.bananasmp.net",
+            tag = "SMP",
+            accentHex = 0xFFFACC15
+        )
     )
 
     val defaultLooks = listOf(
@@ -258,25 +209,6 @@ object AnshDefaults {
         LookItem("skin_steve", "Classic Steve", "Skins", 0xFF38BDF8, false),
         LookItem("skin_alex", "Classic Alex", "Skins", 0xFFF97316, false),
         LookItem("skin_shadow", "Dark Shadow PvP", "Skins", 0xFF1E293B, false)
-    )
-
-    val playtimeBars = listOf(
-        PlaytimeDay("Mon", 18),
-        PlaytimeDay("Tue", 12),
-        PlaytimeDay("Wed", 32),
-        PlaytimeDay("Thu", 15),
-        PlaytimeDay("Fri", 46),
-        PlaytimeDay("Sat", 68),
-        PlaytimeDay("Sun", 94)
-    )
-
-    val leaderboard = listOf(
-        LeaderboardEntry(1, "zack_1v", "85h 59m"),
-        LeaderboardEntry(2, "nameless_mc", "85h 10m"),
-        LeaderboardEntry(3, "endymion407", "83h 59m"),
-        LeaderboardEntry(4, "vexil_01", "83h 16m"),
-        LeaderboardEntry(5, "shadow_pvp", "81h 52m"),
-        LeaderboardEntry(6, "ansh_pro", "79h 40m")
     )
 }
 
@@ -308,7 +240,7 @@ object AnshNetwork {
                             list.add(id)
                         }
                     }
-                    if (list.size >= 35) break
+                    if (list.size >= 40) break
                 }
                 conn.disconnect()
                 return@withContext list
@@ -331,7 +263,7 @@ object AnshNetwork {
                 connectTimeout = 6000
                 readTimeout = 6000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.0 (github.com/sak426)")
+                setRequestProperty("User-Agent", "AnshLauncher/1.0.2 (github.com/sak426)")
             }
             if (conn.responseCode == 200) {
                 val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -367,13 +299,11 @@ object AnshNetwork {
                     )
                 }
                 conn.disconnect()
-                if (results.isNotEmpty()) return@withContext results
+                return@withContext results
             }
         } catch (_: Exception) {
         }
-        AnshDefaults.defaultMods.filter {
-            query.isBlank() || it.title.contains(query, ignoreCase = true)
-        }
+        emptyList()
     }
 }
 
@@ -388,14 +318,92 @@ object AnshActions {
         }
     }
 
+    fun getProfileDir(context: Context, profile: McProfile): File {
+        val safeName = profile.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val baseDir = File(context.getExternalFilesDir(null), "AnshLauncher/profiles/$safeName")
+        listOf("mods", "resourcepacks", "shaderpacks", "saves", "config").forEach { sub ->
+            val subDir = File(baseDir, sub)
+            if (!subDir.exists()) subDir.mkdirs()
+        }
+        return baseDir
+    }
+
+    // Automatically extract or remove bundled Ansh Sodium FPS mod ONLY for Fabric 1.21 - 1.21.11
+    fun syncBundledFpsMod(context: Context, profile: McProfile): Boolean {
+        val profileDir = getProfileDir(context, profile)
+        val modsDir = File(profileDir, "mods")
+        val targetJar = File(modsDir, AnshConfig.BUNDLED_FPS_MOD_FILENAME)
+
+        val supported = AnshConfig.isAnshSodiumSupported(profile.mcVersion, profile.loader)
+        val fpsModEnabled = profile.mods.any { it.isBundledFpsMod && it.enabled }
+
+        if (supported && fpsModEnabled) {
+            return try {
+                if (!targetJar.exists()) {
+                    context.assets.open(AnshConfig.BUNDLED_FPS_MOD_ASSET).use { input ->
+                        FileOutputStream(targetJar).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            if (targetJar.exists()) {
+                targetJar.delete()
+            }
+            return false
+        }
+    }
+
+    fun importFileToSubfolder(context: Context, sourceUri: Uri, destDir: File): String? {
+        return try {
+            var fileName = "custom_file"
+            context.contentResolver.query(sourceUri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0 && cursor.moveToFirst()) {
+                    fileName = cursor.getString(nameIndex) ?: fileName
+                }
+            }
+            if (!destDir.exists()) destDir.mkdirs()
+            val outFile = File(destDir, fileName)
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            fileName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun openExternalFileManager(context: Context, dir: File): Boolean {
+        return try {
+            val relPath = dir.absolutePath.substringAfter("/0/", "")
+            val encodedPath = Uri.encode("primary:$relPath")
+            val docUri = Uri.parse("content://com.android.externalstorage.documents/document/$encodedPath")
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, "vnd.android.document/directory")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun prepareAndLaunchProfile(
         context: Context,
         profile: McProfile,
         account: McAccount,
         settings: LauncherSettings
     ): String {
-        val baseDir = File(context.getExternalFilesDir(null), "AnshLauncher/profiles/${profile.name}")
-        if (!baseDir.exists()) baseDir.mkdirs()
+        val baseDir = getProfileDir(context, profile)
+        val fpsModReady = syncBundledFpsMod(context, profile)
 
         val configFile = File(baseDir, "ansh_profile.json")
         val json = JSONObject().apply {
@@ -404,6 +412,8 @@ object AnshActions {
             put("version", profile.mcVersion)
             put("loader", profile.loader)
             put("player", account.username)
+            put("anshLogoBadge", true)
+            put("anshSodiumIncluded", fpsModReady)
             put("ramMb", settings.ramMb)
             put("renderer", settings.renderer)
             put("java", settings.javaRuntime)
@@ -411,23 +421,7 @@ object AnshActions {
         }
         configFile.writeText(json.toString(2))
 
-        // Check if a compatible Java runtime launcher engine is installed on device for handoff
-        val knownEngines = listOf(
-            "com.movtery.zalithlauncher",
-            "art.ameliah.mojo",
-            "git.artdeell.mojo",
-            "net.kdt.pojavlaunch",
-            "net.kdt.pojavlaunch.debug"
-        )
-        val pm = context.packageManager
-        for (pkg in knownEngines) {
-            val launchIntent = pm.getLaunchIntentForPackage(pkg)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                return "Profile '${profile.name}' saved & launching via installed Java runtime engine!"
-            }
-        }
-        return "Profile '${profile.name}' (${profile.mcVersion} ${profile.loader}) ready! Saved in AnshLauncher folder. Install runtime module to boot game engine."
+        val fpsNote = if (fpsModReady) " + Ansh Sodium FPS Mod ready" else ""
+        return "Profile '${profile.name}' saved$fpsNote. Game engine setup next!"
     }
 }
