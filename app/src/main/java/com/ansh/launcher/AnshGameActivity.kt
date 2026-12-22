@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,19 +19,32 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -48,6 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -139,19 +156,28 @@ private fun AnshGameScreen(
 ) {
     val context = LocalContext.current
     val savedState = remember { AnshStorage.loadState(context) }
-    val activePreset = remember {
-        savedState.controlPresets.getOrElse(savedState.activeControlPresetIndex) {
-            AnshControlDefaults.defaultPresets().first()
-        }
+    val presets = remember {
+        savedState.controlPresets.ifEmpty { AnshControlDefaults.defaultPresets() }
     }
+    var activePresetIdx by remember {
+        mutableIntStateOf(savedState.activeControlPresetIndex.coerceIn(0, presets.lastIndex))
+    }
+    val activePreset = presets[activePresetIdx]
     val settings = savedState.settings
 
     var surfaceReady by remember { mutableStateOf(false) }
-    var virtualMouseOn by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var virtualMouseOn by remember { mutableStateOf(true) }
+    var mouseSpeed by remember { mutableFloatStateOf(1.15f) }
     var mouseX by remember { mutableFloatStateOf(0.5f) }
     var mouseY by remember { mutableFloatStateOf(0.5f) }
+
+    var showDrawerMenu by remember { mutableStateOf(false) }
+    var showControlPicker by remember { mutableStateOf(false) }
     var showLogsOverlay by remember { mutableStateOf(false) }
+    var showFpsOverlay by remember { mutableStateOf(false) }
     var showExitDialog by remember { mutableStateOf(false) }
+
     var fpsCounter by remember { mutableIntStateOf(60) }
     var engineStatus by remember { mutableStateOf("Initializing Surface...") }
     val engineLogs = remember { mutableStateListOf<String>() }
@@ -162,7 +188,13 @@ private fun AnshGameScreen(
         if (engineLogs.size > 100) engineLogs.removeAt(0)
     }
 
-    BackHandler { showExitDialog = true }
+    BackHandler {
+        when {
+            showDrawerMenu -> showDrawerMenu = false
+            showLogsOverlay -> showLogsOverlay = false
+            else -> showDrawerMenu = true
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -173,15 +205,13 @@ private fun AnshGameScreen(
         }
     }
 
-    // Simple FPS ticker for HUD
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(showFpsOverlay) {
+        while (showFpsOverlay) {
             delay(1000L)
             fpsCounter = if (settings.fpsBoostMode) (58..60).random() else (45..55).random()
         }
     }
 
-    // Boot standalone JVM when SurfaceView is ready
     LaunchedEffect(surfaceReady) {
         if (!surfaceReady) return@LaunchedEffect
         pushLog("[AnshGame] SurfaceView ready.")
@@ -222,9 +252,7 @@ private fun AnshGameScreen(
                     val proc = pb.start()
                     runningProcess = proc
                     proc.inputStream.bufferedReader().useLines { lines ->
-                        lines.forEach { line ->
-                            pushLog("[MC] $line")
-                        }
+                        lines.forEach { line -> pushLog("[MC] $line") }
                     }
                     val exitCode = proc.waitFor()
                     engineStatus = "JVM exited (code $exitCode)"
@@ -238,20 +266,20 @@ private fun AnshGameScreen(
             engineStatus = "Standalone Engine Ready • Controls Active"
             pushLog("[AnshGame] Client JAR: ${if (clientJar.exists()) clientJar.name else "Not found"}")
             pushLog("[AnshGame] JRE Binary: ${if (javaBin.exists()) "Found" else "Pending JRE/Native .so bundle"}")
-            pushLog("[AnshGame] Touch Controls (${activePreset.name}) & Virtual Mouse active.")
+            pushLog("[AnshGame] Active Controlmap: ${activePreset.name}")
         }
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF07090D))
-            .pointerInput(virtualMouseOn) {
+            .background(Color.Black)
+            .pointerInput(virtualMouseOn, mouseSpeed) {
                 if (virtualMouseOn) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        mouseX = (mouseX + drag.x / size.width.toFloat()).coerceIn(0.02f, 0.98f)
-                        mouseY = (mouseY + drag.y / size.height.toFloat()).coerceIn(0.02f, 0.98f)
+                        mouseX = (mouseX + (drag.x * mouseSpeed) / size.width.toFloat()).coerceIn(0.0f, 0.98f)
+                        mouseY = (mouseY + (drag.y * mouseSpeed) / size.height.toFloat()).coerceIn(0.0f, 0.98f)
                     }
                 }
             }
@@ -260,7 +288,7 @@ private fun AnshGameScreen(
         val screenH = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
 
-        // 1. Native Android SurfaceView for OpenGL / Vulkan game rendering
+        // 1. Native Android SurfaceView
         AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
@@ -278,173 +306,155 @@ private fun AnshGameScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Center subtle engine status watermark (visible until OpenGL renders over surface)
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "ANSH ENGINE • $mcVersion ($loader)",
-                color = Color.White.copy(alpha = 0.25f),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 2.sp
-            )
-            Text(
-                text = engineStatus,
-                color = AnshColors.OrangeAccent.copy(alpha = 0.55f),
-                fontSize = 11.sp
-            )
-        }
-
-        // 3. FastClient-style Live FPS HUD Pill
-        if (settings.showFpsHud) {
+        // 2. Optional FPS Pill (OFF by default, tucked cleanly in bottom-left when toggled ON)
+        if (showFpsOverlay) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.58f))
-                    .border(1.dp, AnshColors.OrangeAccent.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("$fpsCounter FPS", color = AnshColors.OrangeAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("${settings.ramMb} MB", color = Color.White, fontSize = 11.sp)
-                Text(
-                    text = if (showLogsOverlay) "Hide Logs" else "Logs",
-                    color = AnshColors.TextSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable { showLogsOverlay = !showLogsOverlay }
-                )
-                Text(
-                    text = "Exit",
-                    color = AnshColors.OfflineDot,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { showExitDialog = true }
-                )
+                Text("$fpsCounter FPS", color = AnshColors.OrangeAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("${settings.ramMb} MB", color = Color.White, fontSize = 10.sp)
             }
         }
 
-        // 4. Custom Control Overlay (from user's active ControlPreset)
-        activePreset.buttons.forEach { btn ->
-            val wPx = with(density) { btn.widthDp.dp.toPx() }
-            val hPx = with(density) { btn.heightDp.dp.toPx() }
-            val isMouseBtn = btn.keyCode == "MOUSE_TOGGLE"
-            val isPressedState = remember(btn.id) { mutableStateOf(false) }
+        // 3. MJLauncher-Style Custom Control Overlay
+        if (controlsVisible) {
+            activePreset.buttons.forEach { btn ->
+                val wPx = with(density) { btn.widthDp.dp.toPx() }
+                val hPx = with(density) { btn.heightDp.dp.toPx() }
+                val isMouseBtn = btn.keyCode == "MOUSE_TOGGLE"
+                val isPressedState = remember(btn.id) { mutableStateOf(false) }
 
-            val shape = if (btn.controlType == "JOYSTICK") CircleShape else RoundedCornerShape(10.dp)
-            val borderColor = when {
-                isMouseBtn && virtualMouseOn -> AnshColors.OrangeAccent
-                isPressedState.value -> AnshColors.OrangeAccent
-                else -> AnshColors.OrangeAccent.copy(alpha = 0.55f)
-            }
+                val shape = if (btn.controlType == "JOYSTICK") CircleShape else RoundedCornerShape(10.dp)
+                val borderColor = when {
+                    isMouseBtn && virtualMouseOn -> AnshColors.OrangeAccent
+                    isPressedState.value -> AnshColors.OrangeAccent
+                    else -> AnshColors.OrangeAccent.copy(alpha = 0.6f)
+                }
 
-            if (btn.controlType == "JOYSTICK") {
-                var knobX by remember(btn.id) { mutableFloatStateOf(0f) }
-                var knobY by remember(btn.id) { mutableFloatStateOf(0f) }
+                if (btn.controlType == "JOYSTICK") {
+                    var knobX by remember(btn.id) { mutableFloatStateOf(0f) }
+                    var knobY by remember(btn.id) { mutableFloatStateOf(0f) }
 
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
-                                (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
-                            )
-                        }
-                        .size(btn.widthDp.dp, btn.heightDp.dp)
-                        .clip(CircleShape)
-                        .background(Color(btn.bgColorHex).copy(alpha = btn.opacity * 0.75f))
-                        .border(1.5.dp, borderColor, CircleShape)
-                        .pointerInput(btn.id) {
-                            detectDragGestures(
-                                onDragEnd = {
-                                    knobX = 0f
-                                    knobY = 0f
-                                },
-                                onDragCancel = {
-                                    knobX = 0f
-                                    knobY = 0f
-                                }
-                            ) { change, drag ->
-                                change.consume()
-                                val maxR = wPx * 0.28f
-                                knobX = (knobX + drag.x).coerceIn(-maxR, maxR)
-                                knobY = (knobY + drag.y).coerceIn(-maxR, maxR)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
-                            .size((btn.widthDp * 0.42f).dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.75f))
-                            .border(1.5.dp, AnshColors.OrangeAccent, CircleShape)
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
-                                (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
-                            )
-                        }
-                        .size(btn.widthDp.dp, btn.heightDp.dp)
-                        .clip(shape)
-                        .background(
-                            if (isPressedState.value || (isMouseBtn && virtualMouseOn)) {
-                                AnshColors.OrangeAccent.copy(alpha = 0.35f)
-                            } else {
-                                Color(btn.bgColorHex).copy(alpha = btn.opacity)
+                            .offset {
+                                IntOffset(
+                                    (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
+                                    (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
+                                )
                             }
+                            .size(btn.widthDp.dp, btn.heightDp.dp)
+                            .clip(CircleShape)
+                            .background(Color(btn.bgColorHex).copy(alpha = btn.opacity * 0.7f))
+                            .border(1.5.dp, borderColor, CircleShape)
+                            .pointerInput(btn.id) {
+                                detectDragGestures(
+                                    onDragEnd = { knobX = 0f; knobY = 0f },
+                                    onDragCancel = { knobX = 0f; knobY = 0f }
+                                ) { change, drag ->
+                                    change.consume()
+                                    val maxR = wPx * 0.28f
+                                    knobX = (knobX + drag.x).coerceIn(-maxR, maxR)
+                                    knobY = (knobY + drag.y).coerceIn(-maxR, maxR)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
+                                .size((btn.widthDp * 0.42f).dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.8f))
+                                .border(1.5.dp, AnshColors.OrangeAccent, CircleShape)
                         )
-                        .border(1.2.dp, borderColor, shape)
-                        .pointerInput(btn.id) {
-                            detectTapGestures(
-                                onPress = {
-                                    isPressedState.value = true
-                                    tryAwaitRelease()
-                                    isPressedState.value = false
-                                },
-                                onTap = {
-                                    when (btn.keyCode) {
-                                        "MOUSE_TOGGLE" -> {
-                                            virtualMouseOn = !virtualMouseOn
-                                            Toast.makeText(
-                                                context,
-                                                if (virtualMouseOn) "Virtual Mouse ON" else "Virtual Mouse OFF",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                        "KEY_ESC" -> showExitDialog = true
-                                        else -> pushLog("[Input] Key pressed: ${btn.label} (${btn.keyCode})")
-                                    }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
+                                    (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
+                                )
+                            }
+                            .size(btn.widthDp.dp, btn.heightDp.dp)
+                            .clip(shape)
+                            .background(
+                                if (isPressedState.value || (isMouseBtn && virtualMouseOn)) {
+                                    AnshColors.OrangeAccent.copy(alpha = 0.32f)
+                                } else {
+                                    Color(btn.bgColorHex).copy(alpha = btn.opacity)
                                 }
                             )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = btn.label,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
+                            .border(1.2.dp, borderColor, shape)
+                            .pointerInput(btn.id) {
+                                detectTapGestures(
+                                    onPress = {
+                                        isPressedState.value = true
+                                        tryAwaitRelease()
+                                        isPressedState.value = false
+                                    },
+                                    onTap = {
+                                        when (btn.keyCode) {
+                                            "MOUSE_TOGGLE" -> {
+                                                virtualMouseOn = !virtualMouseOn
+                                                Toast.makeText(
+                                                    context,
+                                                    if (virtualMouseOn) "Mouse ON" else "Mouse OFF",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            "KEY_ESC" -> showDrawerMenu = true
+                                            else -> pushLog("[Input] ${btn.label} (${btn.keyCode})")
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = btn.label,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
 
-        // 5. Virtual Mouse Pointer (when MOUSE toggle is ON)
+        // 4. Tiny MJLauncher / Pojav-style Cogwheel Settings Button (Top-Center, non-intrusive)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 4.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .clickable { showDrawerMenu = !showDrawerMenu },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "In-Game Menu",
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        // 5. Real PC / MJLauncher Arrow Mouse Pointer
         if (virtualMouseOn) {
-            Box(
+            Canvas(
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -452,23 +462,35 @@ private fun AnshGameScreen(
                             (mouseY * screenH).roundToInt()
                         )
                     }
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.9f))
-                    .border(2.dp, AnshColors.OrangeAccent, CircleShape)
-            )
+                    .size(22.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val arrowPath = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(0f, h * 0.85f)
+                    lineTo(w * 0.26f, h * 0.65f)
+                    lineTo(w * 0.44f, h * 0.96f)
+                    lineTo(w * 0.58f, h * 0.88f)
+                    lineTo(w * 0.40f, h * 0.58f)
+                    lineTo(w * 0.72f, h * 0.56f)
+                    close()
+                }
+                drawPath(path = arrowPath, color = Color.White, style = Fill)
+                drawPath(path = arrowPath, color = Color.Black, style = Stroke(width = 2.2f))
+            }
         }
 
-        // 6. Optional Live Engine Console Overlay
+        // 6. Optional Live Console Overlay
         if (showLogsOverlay) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 10.dp, start = 16.dp, end = 16.dp)
                     .fillMaxWidth(0.75f)
-                    .height(120.dp)
+                    .height(125.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.82f))
+                    .background(Color.Black.copy(alpha = 0.85f))
                     .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp))
                     .padding(8.dp)
             ) {
@@ -484,14 +506,144 @@ private fun AnshGameScreen(
                 }
             }
         }
+
+        // 7. MJLauncher / Pojav-Style Right-Side In-Game Drawer Menu
+        if (showDrawerMenu) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { showDrawerMenu = false }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(240.dp)
+                        .background(Color(0xFF1A1D24))
+                        .border(1.dp, AnshColors.BorderSubtle)
+                        .clickable(enabled = false) {}
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "ANSH IN-GAME MENU",
+                        color = AnshColors.OrangeAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = "$profileName • $mcVersion",
+                        color = AnshColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    HorizontalDivider(color = AnshColors.BorderSubtle)
+
+                    DrawerActionItem("Switch Controlmap", activePreset.name) {
+                        showControlPicker = true
+                    }
+
+                    DrawerToggleItem("Show Controls", controlsVisible) { controlsVisible = it }
+                    DrawerToggleItem("Virtual Mouse", virtualMouseOn) { virtualMouseOn = it }
+                    DrawerToggleItem("Show FPS & RAM", showFpsOverlay) { showFpsOverlay = it }
+                    DrawerToggleItem("Log Output", showLogsOverlay) { showLogsOverlay = it }
+
+                    Column {
+                        Text(
+                            text = "Mouse Speed: ${(mouseSpeed * 100).roundToInt()}%",
+                            color = Color.White,
+                            fontSize = 12.sp
+                        )
+                        Slider(
+                            value = mouseSpeed,
+                            onValueChange = { mouseSpeed = it },
+                            valueRange = 0.4f..2.5f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = AnshColors.OrangeAccent,
+                                activeTrackColor = AnshColors.OrangeAccent
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = AnshColors.BorderSubtle)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AnshColors.OfflineDot.copy(alpha = 0.2f))
+                            .border(1.dp, AnshColors.OfflineDot, RoundedCornerShape(8.dp))
+                            .clickable {
+                                showDrawerMenu = false
+                                showExitDialog = true
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Force Close / Exit",
+                            color = AnshColors.OfflineDot,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+        }
+    }
+
+    // Switch Controlmap Dialog
+    if (showControlPicker) {
+        AlertDialog(
+            onDismissRequest = { showControlPicker = false },
+            containerColor = AnshColors.CardBg,
+            title = { Text("Select Controlmap", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEachIndexed { idx, preset ->
+                        val selected = idx == activePresetIdx
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) AnshColors.OrangeAccent.copy(alpha = 0.2f) else AnshColors.CardBgElevated)
+                                .border(
+                                    1.dp,
+                                    if (selected) AnshColors.OrangeAccent else AnshColors.BorderSubtle,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    activePresetIdx = idx
+                                    showControlPicker = false
+                                    Toast.makeText(context, "Switched to ${preset.name}", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(preset.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${preset.buttons.size} keys", color = AnshColors.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showControlPicker = false }) {
+                    Text("Close", color = AnshColors.OrangeAccent)
+                }
+            }
+        )
     }
 
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
             containerColor = AnshColors.CardBg,
-            title = { Text("Exit Game?", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text("Return to Ansh Launcher home screen?", color = AnshColors.TextSecondary) },
+            title = { Text("Force Close Game?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Return to Ansh Launcher?", color = AnshColors.TextSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     showExitDialog = false
@@ -502,9 +654,43 @@ private fun AnshGameScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showExitDialog = false }) {
-                    Text("Resume", color = AnshColors.OrangeAccent)
+                    Text("Cancel", color = AnshColors.OrangeAccent)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DrawerActionItem(title: String, subtitle: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(AnshColors.CardBgElevated)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, color = AnshColors.OrangeGlow, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun DrawerToggleItem(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = Color.White, fontSize = 12.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AnshColors.OrangeAccent
+            )
         )
     }
 }
