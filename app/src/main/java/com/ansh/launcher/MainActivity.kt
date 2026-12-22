@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -253,6 +254,21 @@ fun AnshLauncherApp() {
     var showCustomControlsDialog by remember { mutableStateOf(false) }
     var showControlEditor by remember { mutableStateOf(false) }
 
+    val launchScope = rememberCoroutineScope()
+    var launchJob by remember { mutableStateOf<Job?>(null) }
+    var isLaunchingGame by remember { mutableStateOf(false) }
+    var pendingServerAddress by remember { mutableStateOf<String?>(null) }
+    var launchProgress by remember {
+        mutableStateOf(
+            LaunchProgress(
+                percent = 0f,
+                stageTitle = "Initializing...",
+                logLine = "[AnshEngine] Ready to launch."
+            )
+        )
+    }
+    var launchLogs by remember { mutableStateOf<List<String>>(emptyList()) }
+
     LaunchedEffect(Unit) {
         snapshotFlow {
             AnshSavedState(
@@ -295,25 +311,50 @@ fun AnshLauncherApp() {
     }
 
     fun launchCurrentProfile(serverAddress: String? = null) {
-        sessionsCount += 1
-        val spec = AnshGameEngine.buildLaunchSpec(
-            context = context,
-            profile = activeProfile,
-            account = activeAccount,
-            settings = settings,
-            controlPreset = activeControlPreset
-        )
-        val manifestFile = AnshGameEngine.writeLaunchManifest(context, spec)
-        val handedOff = AnshGameEngine.tryLaunchExternalRuntime(context, spec)
+        launchJob?.cancel()
+        pendingServerAddress = serverAddress
+        isLaunchingGame = true
+        val startMsg = "[AnshEngine] Starting ${activeProfile.name} (${activeProfile.mcVersion})..."
+        launchLogs = listOf(startMsg)
+        launchProgress = LaunchProgress(0.04f, "Preparing Engine...", startMsg)
 
-        val serverPrefix = if (serverAddress != null) "Server: $serverAddress • " else ""
-        val sodiumNote = if (spec.bundledSodiumReady) " • Sodium ready" else ""
-        launchBannerText = if (handedOff) {
-            "${serverPrefix}Launched runtime for ${activeProfile.name}$sodiumNote"
-        } else {
-            "${serverPrefix}Manifest ready (${manifestFile.name}) for ${activeProfile.name}$sodiumNote"
+        launchJob = launchScope.launch {
+            val prepared = AnshMinecraftDownloader.prepareMinecraftFiles(
+                context = context,
+                profile = activeProfile
+            ) { progress ->
+                launchProgress = progress
+                if (launchLogs.lastOrNull() != progress.logLine) {
+                    launchLogs = (launchLogs + progress.logLine).takeLast(80)
+                }
+            }
+
+            if (prepared != null) {
+                sessionsCount += 1
+                val spec = AnshGameEngine.buildLaunchSpec(
+                    context = context,
+                    profile = activeProfile,
+                    account = activeAccount,
+                    settings = settings,
+                    controlPreset = activeControlPreset
+                )
+                val manifestFile = AnshGameEngine.writeLaunchManifest(context, spec)
+                val handedOff = AnshGameEngine.tryLaunchExternalRuntime(context, spec)
+
+                val serverPrefix = if (serverAddress != null) "Server: $serverAddress • " else ""
+                val sodiumNote = if (spec.bundledSodiumReady) " • Sodium ready" else ""
+                launchBannerText = if (handedOff) {
+                    "${serverPrefix}Launched runtime for ${activeProfile.name}$sodiumNote"
+                } else {
+                    "${serverPrefix}Client JAR & Manifest ready (${manifestFile.name})$sodiumNote"
+                }
+                launchLogs = (launchLogs + "[AnshEngine] $launchBannerText").takeLast(80)
+                Toast.makeText(context, launchBannerText, Toast.LENGTH_LONG).show()
+                if (handedOff) {
+                    isLaunchingGame = false
+                }
+            }
         }
-        Toast.makeText(context, launchBannerText, Toast.LENGTH_LONG).show()
     }
 
     Box(modifier = Modifier.fillMaxSize().background(AnshColors.BgDark)) {
@@ -486,6 +527,20 @@ fun AnshLauncherApp() {
                     showSkinUploader = false
                 },
                 onDismiss = { showSkinUploader = false }
+            )
+        }
+
+        if (isLaunchingGame) {
+            AnshLaunchScreen(
+                profile = activeProfile,
+                account = activeAccount,
+                progress = launchProgress,
+                logs = launchLogs,
+                onRetry = { launchCurrentProfile(pendingServerAddress) },
+                onCancel = {
+                    launchJob?.cancel()
+                    isLaunchingGame = false
+                }
             )
         }
     }
