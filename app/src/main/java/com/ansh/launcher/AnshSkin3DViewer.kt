@@ -75,6 +75,7 @@ private data class RenderQuad(
 
 object AnshSkinLoader {
     private val memoryCache = mutableMapOf<String, Bitmap>()
+    private val capeCache = mutableMapOf<String, Bitmap>()
 
     suspend fun loadSkinBitmap(
         username: String,
@@ -123,13 +124,70 @@ object AnshSkinLoader {
         createDefaultAnshSkin()
     }
 
+    suspend fun loadCapeBitmap(
+        context: Context,
+        customCapePath: String? = null,
+        customCapeUrl: String? = null,
+        fallbackColorHex: Long? = null,
+        usesLogo: Boolean = false
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val cacheKey = "${customCapePath.orEmpty()}|${customCapeUrl.orEmpty()}|${fallbackColorHex ?: -1L}|$usesLogo"
+        capeCache[cacheKey]?.let { return@withContext it }
+
+        if (!customCapePath.isNullOrBlank()) {
+            try {
+                val file = File(customCapePath)
+                if (file.exists()) {
+                    val raw = BitmapFactory.decodeFile(file.absolutePath)
+                    if (raw != null) {
+                        val processed = extractCapeFace(raw)
+                        capeCache[cacheKey] = processed
+                        return@withContext processed
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        if (!customCapeUrl.isNullOrBlank()) {
+            downloadBitmap(customCapeUrl.trim())?.let { raw ->
+                val processed = extractCapeFace(raw)
+                capeCache[cacheKey] = processed
+                return@withContext processed
+            }
+        }
+
+        if (fallbackColorHex != null) {
+            val generated = createCapeTexture(context, fallbackColorHex, usesLogo)
+            capeCache[cacheKey] = generated
+            return@withContext generated
+        }
+
+        null
+    }
+
+    private fun extractCapeFace(raw: Bitmap): Bitmap {
+        // Standard Minecraft 64x32 (or HD 2:1 ratio) cape sheet -> crop exact 10x16 back face
+        if (raw.width >= 64 && raw.width == raw.height * 2) {
+            val sx = raw.width / 64f
+            val sy = raw.height / 32f
+            return safeCrop(raw, 1, 1, 10, 16, sx, sy)
+        }
+        // Standard 22x17 OptiFine / custom cape sheet
+        if (raw.width == 22 && raw.height == 17) {
+            return safeCrop(raw, 1, 1, 10, 16, 1f, 1f)
+        }
+        // Otherwise user uploaded a direct image/banner -> use full image
+        return raw
+    }
+
     private fun downloadBitmap(urlStr: String): Bitmap? {
         return try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.1.2")
+                setRequestProperty("User-Agent", "AnshLauncher/1.2.0")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -194,7 +252,7 @@ object AnshSkinLoader {
     }
 
     fun createCapeTexture(context: Context, colorHex: Long, usesLogo: Boolean): Bitmap {
-        val bmp = Bitmap.createBitmap(64, 96, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(64, 102, Bitmap.Config.ARGB_8888)
         val c = AndroidCanvas(bmp)
         val paint = AndroidPaint().apply { isAntiAlias = true }
 
@@ -203,15 +261,15 @@ object AnshSkinLoader {
 
         paint.style = AndroidPaint.Style.STROKE
         paint.strokeWidth = 4f
-        paint.color = AndroidColor.argb(180, 255, 255, 255)
-        c.drawRect(2f, 2f, 62f, 94f, paint)
+        paint.color = AndroidColor.argb(170, 255, 255, 255)
+        c.drawRect(2f, 2f, 62f, 100f, paint)
 
         if (usesLogo) {
             try {
                 val opts = BitmapFactory.Options().apply { inScaled = false }
                 val logo = BitmapFactory.decodeResource(context.resources, R.drawable.logo, opts)
                 if (logo != null) {
-                    c.drawBitmap(logo, null, Rect(14, 28, 50, 64), null)
+                    c.drawBitmap(logo, null, Rect(14, 32, 50, 68), null)
                 }
             } catch (_: Exception) {
             }
@@ -274,7 +332,9 @@ fun AnshSkin3DViewer(
     isSlim: Boolean = false,
     capeColorHex: Long? = null,
     capeUsesLogo: Boolean = false,
-    showCape: Boolean = false,
+    customCapePath: String? = null,
+    customCapeUrl: String? = null,
+    showCape: Boolean = true,
     pose: SkinPose = SkinPose.IDLE,
     initialYawDeg: Float = 22f,
     autoRotate: Boolean = false
@@ -290,8 +350,35 @@ fun AnshSkin3DViewer(
         buildSkinPack(skinBitmap, isSlim)
     }
 
-    // Cape temporarily disabled until we rebuild its 3D transform cleanly
-    val capeBitmap: Bitmap? = null
+    var capeBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(showCape, customCapePath, customCapeUrl, capeColorHex, capeUsesLogo) {
+        capeBitmap = if (showCape) {
+            AnshSkinLoader.loadCapeBitmap(
+                context = context,
+                customCapePath = customCapePath,
+                customCapeUrl = customCapeUrl,
+                fallbackColorHex = capeColorHex,
+                usesLogo = capeUsesLogo
+            )
+        } else {
+            null
+        }
+    }
+
+    val capeEdgeBitmap = remember(capeBitmap, capeColorHex) {
+        if (capeBitmap != null) {
+            val edgeColor = try {
+                capeBitmap!!.getPixel(0, 0)
+            } catch (_: Exception) {
+                ((capeColorHex ?: 0xFF14161DL) and 0xFFFFFFFFL).toInt()
+            }
+            Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(edgeColor)
+            }
+        } else {
+            null
+        }
+    }
 
     var yawRad by remember(initialYawDeg) { mutableFloatStateOf((initialYawDeg * PI / 180.0).toFloat()) }
     var pitchRad by remember { mutableFloatStateOf(-0.08f) }
@@ -363,7 +450,7 @@ fun AnshSkin3DViewer(
                 return Vec2(cx + v.x * s, cy + v.y * s)
             }
 
-            val bodyQuads = ArrayList<RenderQuad>(42)
+            val allQuads = ArrayList<RenderQuad>(52)
 
             fun addFace(v0: Vec3, v1: Vec3, v2: Vec3, v3: Vec3, bmp: Bitmap, shade: Float, biasZ: Float = 0f) {
                 val p0 = project(v0)
@@ -373,7 +460,7 @@ fun AnshSkin3DViewer(
                 val cross = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x)
                 if (cross > 0.5f) {
                     val avgZ = ((v0.z + v1.z + v2.z + v3.z) * 0.25f) + biasZ
-                    bodyQuads.add(RenderQuad(p0, p1, p2, p3, avgZ, bmp, shade))
+                    allQuads.add(RenderQuad(p0, p1, p2, p3, avgZ, bmp, shade))
                 }
             }
 
@@ -422,7 +509,7 @@ fun AnshSkin3DViewer(
                 val blb = localToWorld(-hw, +hh, -hd)
 
                 addFace(flt, frt, frb, flb, faces.front, 1.0f, biasZ)
-                addFace(brt, blt, blb, brb, faces.back, 0.92f, biasZ)
+                addFace(brt, blt, blb, brb, faces.back, 0.94f, biasZ)
                 addFace(blt, flt, flb, blb, faces.right, 0.85f, biasZ)
                 addFace(frt, brt, brb, frb, faces.left, 0.85f, biasZ)
                 addFace(blt, brt, frt, flt, faces.top, 1.0f, biasZ)
@@ -435,6 +522,7 @@ fun AnshSkin3DViewer(
             val leftArmZ: Float
             val rightLegX: Float
             val leftLegX: Float
+            val capeAngleX: Float
 
             when (pose) {
                 SkinPose.WALK -> {
@@ -445,14 +533,17 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.14f
                     rightLegX = -swing
                     leftLegX = swing
+                    // Negative rotX swings the cape OUTWARD & BACKWARD (-Z) behind legs
+                    capeAngleX = -0.34f - (sin(animTime * 4.4f) * 0.06f)
                 }
                 SkinPose.WAVE -> {
-                    rightArmX = -1.75f
+                    rightArmX = 2.35f
                     leftArmX = sin(animTime) * 0.06f
-                    rightArmZ = 0.42f + sin(animTime * 3.5f) * 0.12f
+                    rightArmZ = -0.25f + sin(animTime * 3.5f) * 0.22f
                     leftArmZ = -0.12f
                     rightLegX = 0f
                     leftLegX = 0f
+                    capeAngleX = -0.18f - sin(animTime * 1.4f) * 0.02f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.04f
@@ -462,29 +553,57 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.12f - breath * 0.25f
                     rightLegX = 0f
                     leftLegX = 0f
+                    capeAngleX = -0.20f - sin(animTime * 1.4f) * 0.03f
                 }
             }
 
             val armW = if (isSlim) 3f else 4f
             val armOffsetX = 4f + armW / 2f + 0.2f
 
+            // Head & Hat
             addCuboid(8f, 8f, 8f, Vec3(0f, -10f, 0f), Vec3(0f, -4f, 0f), 0f, 0f, skinPack.head, biasZ = 0.2f)
             skinPack.hat?.let { hatFaces ->
                 addCuboid(8.7f, 8.7f, 8.7f, Vec3(0f, -10f, 0f), Vec3(0f, -4f, 0f), 0f, 0f, hatFaces, biasZ = 0.35f)
             }
 
+            // Torso, Arms, Legs
             addCuboid(8f, 12f, 4f, Vec3(0f, -4f, 0f), Vec3(0f, 0f, 0f), 0f, 0f, skinPack.body, biasZ = 0.1f)
             addCuboid(armW, 12f, 4f, Vec3(-armOffsetX, -8.4f, 0f), Vec3(0f, 4.4f, 0f), rightArmX, rightArmZ, skinPack.rightArm, biasZ = 0.18f)
             addCuboid(armW, 12f, 4f, Vec3(armOffsetX, -8.4f, 0f), Vec3(0f, 4.4f, 0f), leftArmX, leftArmZ, skinPack.leftArm, biasZ = 0.18f)
             addCuboid(4f, 12f, 4f, Vec3(-2f, 2f, 0f), Vec3(0f, 6f, 0f), rightLegX, 0f, skinPack.rightLeg, biasZ = 0.05f)
             addCuboid(4f, 12f, 4f, Vec3(2f, 2f, 0f), Vec3(0f, 6f, 0f), leftLegX, 0f, skinPack.leftLeg, biasZ = 0.05f)
 
-            bodyQuads.sortBy { it.avgZ }
+            // True 3D Minecraft Cape: anchored at upper back (-2.15f), swinging BACKWARD (-Z) with negative rotX
+            val cBmp = capeBitmap
+            val cEdge = capeEdgeBitmap
+            if (cBmp != null && cEdge != null) {
+                val capeFaces = BoxFaces(
+                    front = cBmp,
+                    back = cBmp,
+                    right = cEdge,
+                    left = cEdge,
+                    top = cEdge,
+                    bottom = cEdge
+                )
+                addCuboid(
+                    w = 9.8f,
+                    h = 15.8f,
+                    d = 0.9f,
+                    pivot = Vec3(0f, -9.8f, -2.15f),
+                    localOffset = Vec3(0f, 7.9f, -0.55f),
+                    rotX = capeAngleX,
+                    rotZ = 0f,
+                    faces = capeFaces,
+                    biasZ = 0f
+                )
+            }
+
+            allQuads.sortBy { it.avgZ }
 
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
 
-                for (q in bodyQuads) {
+                for (q in allQuads) {
                     val bw = q.bitmap.width.toFloat()
                     val bh = q.bitmap.height.toFloat()
                     val src = floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh)
