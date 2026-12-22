@@ -97,8 +97,12 @@ object AnshStorage {
             state.accounts.forEach { acc ->
                 accArr.put(JSONObject().apply {
                     put("username", acc.username)
-                    put("isMicrosoft", acc.isMicrosoft)
+                    put("accountType", acc.accountType)
+                    put("email", acc.email)
                     put("status", acc.status)
+                    put("customSkinPath", acc.customSkinPath ?: "")
+                    put("customSkinUrl", acc.customSkinUrl ?: "")
+                    put("isSlimSkin", acc.isSlimSkin)
                 })
             }
             root.put("accounts", accArr)
@@ -189,7 +193,6 @@ object AnshStorage {
             root.put("controlPresets", presetsArr)
             root.put("activeControlPresetIndex", state.activeControlPresetIndex)
 
-            // Synchronous commit so swiping app away immediately never loses data
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_STATE_JSON, root.toString())
@@ -211,11 +214,22 @@ object AnshStorage {
             root.optJSONArray("accounts")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val legacyMs = o.optBoolean("isMicrosoft", false)
+                    val type = o.optString(
+                        "accountType",
+                        if (legacyMs) "Microsoft" else "Offline"
+                    )
+                    val skinPath = o.optString("customSkinPath", "").ifBlank { null }
+                    val skinUrl = o.optString("customSkinUrl", "").ifBlank { null }
                     accounts.add(
                         McAccount(
                             username = o.optString("username", "Ansh"),
-                            isMicrosoft = o.optBoolean("isMicrosoft", false),
-                            status = o.optString("status", "Ready")
+                            accountType = type,
+                            email = o.optString("email", ""),
+                            status = o.optString("status", "Ready"),
+                            customSkinPath = skinPath,
+                            customSkinUrl = skinUrl,
+                            isSlimSkin = o.optBoolean("isSlimSkin", false)
                         )
                     )
                 }
