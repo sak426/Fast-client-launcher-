@@ -14,7 +14,8 @@ data class ControlButtonData(
     val widthDp: Float = 54f,
     val heightDp: Float = 54f,
     val opacity: Float = 0.72f,
-    val bgColorHex: Long = 0xFF1F2430
+    val bgColorHex: Long = 0xFF1F2430,
+    val controlType: String = "BUTTON" // "BUTTON", "JOYSTICK", "DRAWER"
 )
 
 data class ControlPreset(
@@ -41,6 +42,30 @@ data class AnshSavedState(
 )
 
 object AnshControlDefaults {
+    fun mjLauncherDefaultButtons(): List<ControlButtonData> = listOf(
+        // Top utility row + Top-Right MOUSE button
+        ControlButtonData("mj_chat", "CHAT", "KEY_T", 0.02f, 0.05f, 56f, 36f, 0.72f),
+        ControlButtonData("mj_kb", "KEYBOARD", "KEYBOARD", 0.02f, 0.16f, 64f, 34f, 0.72f),
+        ControlButtonData("mj_f3", "F3", "KEY_F3", 0.02f, 0.30f, 44f, 36f, 0.70f),
+        ControlButtonData("mj_gui", "GUI", "KEY_F1", 0.02f, 0.86f, 44f, 34f, 0.70f),
+        ControlButtonData("mj_tab", "TAB", "KEY_TAB", 0.40f, 0.03f, 52f, 34f, 0.70f),
+        ControlButtonData("mj_3rd", "3RD", "KEY_F5", 0.82f, 0.03f, 52f, 36f, 0.74f),
+        ControlButtonData("mj_mouse", "MOUSE", "MOUSE_TOGGLE", 0.90f, 0.03f, 62f, 36f, 0.82f, 0xFF2B201A),
+
+        // Bottom-left MJLauncher Joystick
+        ControlButtonData("mj_joy", "JOY", "SPECIAL_JOYSTICK", 0.08f, 0.62f, 108f, 108f, 0.75f, 0xFF14171F, "JOYSTICK"),
+
+        // Action & PvP buttons (Right side)
+        ControlButtonData("mj_pri", "PRI", "MOUSE_LEFT", 0.76f, 0.50f, 62f, 62f, 0.80f, 0xFF2B201A),
+        ControlButtonData("mj_sec", "SEC", "MOUSE_RIGHT", 0.87f, 0.50f, 62f, 62f, 0.80f, 0xFF1F2430),
+        ControlButtonData("mj_jump", "JUMP", "KEY_SPACE", 0.84f, 0.73f, 68f, 58f, 0.80f, 0xFF2B201A),
+        ControlButtonData("mj_sneak", "SHIFT", "KEY_LSHIFT", 0.72f, 0.73f, 56f, 52f, 0.72f),
+        ControlButtonData("mj_inv", "INV", "KEY_E", 0.63f, 0.83f, 52f, 44f, 0.76f, 0xFF2E1418),
+        ControlButtonData("mj_drop", "Q", "KEY_Q", 0.54f, 0.16f, 44f, 42f, 0.70f),
+        ControlButtonData("mj_offhand", "F", "KEY_F", 0.40f, 0.14f, 54f, 52f, 0.72f),
+        ControlButtonData("mj_esc", "ESC", "KEY_ESC", 0.13f, 0.05f, 48f, 36f, 0.70f)
+    )
+
     fun defaultButtons(): List<ControlButtonData> = listOf(
         ControlButtonData("btn_w", "W", "KEY_W", 0.11f, 0.50f, 52f, 52f, 0.72f),
         ControlButtonData("btn_a", "A", "KEY_A", 0.04f, 0.65f, 52f, 52f, 0.72f),
@@ -54,26 +79,33 @@ object AnshControlDefaults {
         ControlButtonData("btn_esc", "ESC", "KEY_ESC", 0.03f, 0.05f, 48f, 36f, 0.68f),
         ControlButtonData("btn_chat", "CHAT", "KEY_T", 0.12f, 0.05f, 54f, 36f, 0.68f),
         ControlButtonData("btn_tab", "TAB", "KEY_TAB", 0.22f, 0.05f, 48f, 36f, 0.68f),
-        ControlButtonData("btn_f3", "F3", "KEY_F3", 0.72f, 0.05f, 44f, 36f, 0.68f),
-        ControlButtonData("btn_f5", "F5", "KEY_F5", 0.80f, 0.05f, 44f, 36f, 0.68f),
-        ControlButtonData("btn_inv", "INV", "KEY_E", 0.88f, 0.05f, 48f, 36f, 0.68f),
+        ControlButtonData("btn_f3", "F3", "KEY_F3", 0.70f, 0.05f, 44f, 36f, 0.68f),
+        ControlButtonData("btn_f5", "F5", "KEY_F5", 0.78f, 0.05f, 44f, 36f, 0.68f),
+        ControlButtonData("btn_inv", "INV", "KEY_E", 0.84f, 0.05f, 46f, 36f, 0.68f),
+        ControlButtonData("btn_mouse", "MOUSE", "MOUSE_TOGGLE", 0.90f, 0.05f, 60f, 36f, 0.80f, 0xFF2B201A),
         ControlButtonData("btn_drop", "Q", "KEY_Q", 0.66f, 0.76f, 46f, 46f, 0.68f)
     )
 
     fun defaultPresets(): List<ControlPreset> = listOf(
         ControlPreset(
+            id = "preset_mj_default",
+            name = "MJLauncher Default",
+            buttons = mjLauncherDefaultButtons()
+        ),
+        ControlPreset(
             id = "preset_default",
-            name = "Default Mobile",
+            name = "Default Mobile (WASD)",
             buttons = defaultButtons()
         )
     )
 
     val availableKeyCodes = listOf(
+        "MOUSE_TOGGLE", "KEYBOARD", "SPECIAL_JOYSTICK", "SPECIAL_DRAWER",
+        "MOUSE_LEFT", "MOUSE_RIGHT",
         "KEY_W", "KEY_A", "KEY_S", "KEY_D",
         "KEY_SPACE", "KEY_LSHIFT", "KEY_LCTRL",
-        "MOUSE_LEFT", "MOUSE_RIGHT",
         "KEY_E", "KEY_Q", "KEY_F", "KEY_T",
-        "KEY_ESC", "KEY_TAB", "KEY_F3", "KEY_F5",
+        "KEY_ESC", "KEY_TAB", "KEY_F1", "KEY_F2", "KEY_F3", "KEY_F4", "KEY_F5", "KEY_F6", "KEY_F7",
         "KEY_1", "KEY_2", "KEY_3", "KEY_4", "KEY_5",
         "KEY_6", "KEY_7", "KEY_8", "KEY_9"
     )
@@ -322,6 +354,9 @@ object AnshStorage {
                     jsonToPreset(arr.getJSONObject(i))?.let { presets.add(it) }
                 }
             }
+            if (presets.none { it.id == "preset_mj_default" }) {
+                presets.add(0, ControlPreset("preset_mj_default", "MJLauncher Default", AnshControlDefaults.mjLauncherDefaultButtons()))
+            }
             val finalPresets = presets.ifEmpty { AnshControlDefaults.defaultPresets() }
 
             AnshSavedState(
@@ -358,6 +393,7 @@ object AnshStorage {
                 put("heightDp", b.heightDp.toDouble())
                 put("opacity", b.opacity.toDouble())
                 put("bgColorHex", b.bgColorHex)
+                put("controlType", b.controlType)
             })
         }
         return JSONObject().apply {
@@ -383,10 +419,11 @@ object AnshStorage {
                             keyCode = b.optString("keyCode", "KEY_SPACE"),
                             xFraction = b.optDouble("xFraction", 0.5).toFloat().coerceIn(0f, 0.92f),
                             yFraction = b.optDouble("yFraction", 0.5).toFloat().coerceIn(0f, 0.88f),
-                            widthDp = b.optDouble("widthDp", 54.0).toFloat().coerceIn(30f, 140f),
-                            heightDp = b.optDouble("heightDp", 54.0).toFloat().coerceIn(30f, 140f),
+                            widthDp = b.optDouble("widthDp", 54.0).toFloat().coerceIn(30f, 150f),
+                            heightDp = b.optDouble("heightDp", 54.0).toFloat().coerceIn(30f, 150f),
                             opacity = b.optDouble("opacity", 0.72).toFloat().coerceIn(0.15f, 1f),
-                            bgColorHex = b.optLong("bgColorHex", 0xFF1F2430)
+                            bgColorHex = b.optLong("bgColorHex", 0xFF1F2430),
+                            controlType = b.optString("controlType", "BUTTON")
                         )
                     )
                 }
@@ -394,7 +431,7 @@ object AnshStorage {
             ControlPreset(
                 id = id,
                 name = name,
-                buttons = btns.ifEmpty { AnshControlDefaults.defaultButtons() }
+                buttons = btns.ifEmpty { AnshControlDefaults.mjLauncherDefaultButtons() }
             )
         } catch (_: Exception) {
             null
