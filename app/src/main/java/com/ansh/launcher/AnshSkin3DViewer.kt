@@ -129,7 +129,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.9")
+                setRequestProperty("User-Agent", "AnshLauncher/1.1.0")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -451,7 +451,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.05f
                     rightLegX = -swing
                     leftLegX = swing
-                    capeAngleX = 0.58f + (sin(animTime * 4.4f) * 0.05f)
+                    capeAngleX = 0.30f + (sin(animTime * 4.4f) * 0.05f)
                 }
                 SkinPose.WAVE -> {
                     rightArmX = -2.15f
@@ -460,7 +460,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.48f + sin(animTime * 1.5f) * 0.03f
+                    capeAngleX = 0.22f + sin(animTime * 1.5f) * 0.03f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.05f
@@ -470,7 +470,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f - breath * 0.3f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.54f + sin(animTime * 1.4f) * 0.03f
+                    capeAngleX = 0.24f + sin(animTime * 1.4f) * 0.03f
                 }
             }
 
@@ -490,15 +490,15 @@ fun AnshSkin3DViewer(
 
             bodyQuads.sortBy { it.avgZ }
 
-            // Compute cape quad separately and draw behind skin when back faces camera
+            // Vanilla-like cape anchored at upper back, hanging outward behind torso/legs
             val backNormalWorld = transformGlobal(Vec3(0f, 0f, -1f))
             var capeQuad: RenderQuad? = null
-            if (capeBitmap != null && backNormalWorld.z > 0.25f) {
-                val hw = 4.5f
-                val h = 15.0f
+            if (capeBitmap != null && backNormalWorld.z > 0.1f) {
+                val hw = 4.6f
+                val h = 15.4f
                 val cX = cos(capeAngleX)
                 val sX = sin(capeAngleX)
-                val pivot = Vec3(0f, -9.8f, -4.6f)
+                val pivot = Vec3(0f, -9.6f, -2.35f)
 
                 fun capePt(lx: Float, ly: Float, lz: Float): Vec3 {
                     val y1 = ly * cX - lz * sX
@@ -506,17 +506,17 @@ fun AnshSkin3DViewer(
                     return transformGlobal(Vec3(pivot.x + lx, pivot.y + y1, pivot.z + z1))
                 }
 
-                val cTL = capePt(-hw, 0f, -0.5f)
-                val cTR = capePt(+hw, 0f, -0.5f)
-                val cBR = capePt(+hw, h, -0.5f)
-                val cBL = capePt(-hw, h, -0.5f)
+                val cTL = capePt(-hw, 0f, -0.35f)
+                val cTR = capePt(+hw, 0f, -0.35f)
+                val cBR = capePt(+hw, h, -0.35f)
+                val cBL = capePt(-hw, h, -0.35f)
 
                 capeQuad = RenderQuad(
                     p0 = project(cTL),
                     p1 = project(cTR),
                     p2 = project(cBR),
                     p3 = project(cBL),
-                    avgZ = -999f,
+                    avgZ = 999f,
                     bitmap = capeBitmap,
                     shade = 0.98f
                 )
@@ -549,12 +549,11 @@ fun AnshSkin3DViewer(
                     }
                 }
 
-                // Draw cape first so it stays outside/behind the skin without overlapping front faces
-                capeQuad?.let { drawQuad(it) }
-
                 for (q in bodyQuads) {
                     drawQuad(q)
                 }
+
+                capeQuad?.let { drawQuad(it) }
             }
         }
     }
