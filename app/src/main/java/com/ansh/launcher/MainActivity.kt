@@ -1,5 +1,6 @@
 package com.ansh.launcher
 
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -89,6 +90,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -161,6 +163,56 @@ fun AnshUserBadgeName(
 }
 
 @Composable
+fun ServerIconBadge(server: McServer, size: Dp = 36.dp) {
+    val customBitmap = remember(server.customIconPath) {
+        server.customIconPath?.takeIf { it.isNotBlank() }?.let { path ->
+            try {
+                BitmapFactory.decodeFile(path)?.asImageBitmap()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(server.accentHex).copy(alpha = 0.20f))
+            .border(1.dp, Color(server.accentHex).copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            customBitmap != null -> {
+                Image(
+                    bitmap = customBitmap,
+                    contentDescription = server.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            server.iconGlyph.isNotBlank() -> {
+                Text(
+                    text = server.iconGlyph,
+                    fontSize = (size.value * 0.52f).sp
+                )
+            }
+            server.name.contains("Banana", ignoreCase = true) -> {
+                Text("🍌", fontSize = (size.value * 0.52f).sp)
+            }
+            else -> {
+                Text(
+                    text = server.name.take(1).uppercase(),
+                    color = Color(server.accentHex),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (size.value * 0.42f).sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun AnshLauncherApp() {
     val context = LocalContext.current
     val initialState = remember { AnshStorage.loadState(context) }
@@ -201,7 +253,6 @@ fun AnshLauncherApp() {
     var showCustomControlsDialog by remember { mutableStateOf(false) }
     var showControlEditor by remember { mutableStateOf(false) }
 
-    // AUTOMATIC PERMANENT SAVE
     LaunchedEffect(Unit) {
         snapshotFlow {
             AnshSavedState(
@@ -394,7 +445,6 @@ fun AnshLauncherApp() {
             }
         }
 
-        // REAL FASTCLIENT 3-WAY LOGIN OVERLAY (Microsoft | Google/Gmail | Offline)
         if (showLoginOverlay) {
             FastClientLoginOverlay(
                 onAccountAdded = { newAcc ->
@@ -406,7 +456,6 @@ fun AnshLauncherApp() {
             )
         }
 
-        // ALL-METHOD SKIN UPLOADER OVERLAY (Image PNG | URL | Username | Classic/Slim)
         if (showSkinUploader) {
             SkinUploaderOverlay(
                 account = activeAccount,
@@ -456,9 +505,7 @@ fun AnshLauncherApp() {
             onDismissRequest = { showAddFriendDialog = false },
             containerColor = AnshColors.CardBg,
             title = { Text("Add Friend", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                AnshInputBox(value = friendName, onValueChange = { friendName = it }, placeholder = "Friend username")
-            },
+            text = { AnshInputBox(value = friendName, onValueChange = { friendName = it }, placeholder = "Friend username") },
             confirmButton = {
                 TextButton(onClick = {
                     val clean = friendName.trim()
@@ -468,9 +515,7 @@ fun AnshLauncherApp() {
                     }
                 }) { Text("Add", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showAddFriendDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) }
-            }
+            dismissButton = { TextButton(onClick = { showAddFriendDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) } }
         )
     }
 
@@ -490,49 +535,23 @@ fun AnshLauncherApp() {
                     AnshInputBox(value = profName, onValueChange = { profName = it }, placeholder = "Profile Name")
                     Box {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AnshColors.CardBgElevated)
-                                .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                .clickable { versionDropdownOpen = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { versionDropdownOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Version: $selectedVersion", color = AnshColors.TextPrimary, fontSize = 13.sp)
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = AnshColors.TextSecondary)
                         }
-                        DropdownMenu(
-                            expanded = versionDropdownOpen,
-                            onDismissRequest = { versionDropdownOpen = false },
-                            modifier = Modifier.background(AnshColors.CardBgElevated).height(220.dp)
-                        ) {
+                        DropdownMenu(expanded = versionDropdownOpen, onDismissRequest = { versionDropdownOpen = false }, modifier = Modifier.background(AnshColors.CardBgElevated).height(220.dp)) {
                             mcVersions.forEach { ver ->
-                                DropdownMenuItem(
-                                    text = { Text(ver, color = AnshColors.TextPrimary) },
-                                    onClick = {
-                                        selectedVersion = ver
-                                        profName = "$ver-$selectedLoader"
-                                        versionDropdownOpen = false
-                                    }
-                                )
+                                DropdownMenuItem(text = { Text(ver, color = AnshColors.TextPrimary) }, onClick = { selectedVersion = ver; profName = "$ver-$selectedLoader"; versionDropdownOpen = false })
                             }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Fabric", "Vanilla", "Forge").forEach { loader ->
                             val isSelected = selectedLoader == loader
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) AnshColors.OrangeAccent else AnshColors.CardBgElevated)
-                                    .clickable {
-                                        selectedLoader = loader
-                                        profName = "$selectedVersion-$loader"
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
+                            Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (isSelected) AnshColors.OrangeAccent else AnshColors.CardBgElevated).clickable { selectedLoader = loader; profName = "$selectedVersion-$loader" }.padding(horizontal = 12.dp, vertical = 6.dp)) {
                                 Text(loader, color = if (isSelected) Color.White else AnshColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -547,9 +566,7 @@ fun AnshLauncherApp() {
             confirmButton = {
                 TextButton(onClick = {
                     val finalName = profName.trim().ifEmpty { "$selectedVersion-$selectedLoader" }
-                    val initialMods = if (fpsModSupported) {
-                        listOf(ProfileMod("Ansh Sodium (FPS Boost)", "1.21 - 1.21.11", enabled = true, isBundledFpsMod = true))
-                    } else emptyList()
+                    val initialMods = if (fpsModSupported) listOf(ProfileMod("Ansh Sodium (FPS Boost)", "1.21 - 1.21.11", enabled = true, isBundledFpsMod = true)) else emptyList()
                     val newProfile = McProfile("p_${System.currentTimeMillis()}", finalName, selectedVersion, selectedLoader, initialMods)
                     profiles.add(newProfile)
                     activeProfileIndex = profiles.lastIndex
@@ -557,36 +574,54 @@ fun AnshLauncherApp() {
                     showCreateProfileDialog = false
                 }) { Text("Create", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showCreateProfileDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) }
-            }
+            dismissButton = { TextButton(onClick = { showCreateProfileDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) } }
         )
     }
 
     if (showAddServerDialog) {
         var srvName by remember { mutableStateOf("") }
         var srvIp by remember { mutableStateOf("") }
+        var srvIconPath by remember { mutableStateOf<String?>(null) }
+
+        val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val saved = AnshActions.saveServerIconFromUri(context, uri, srvName.ifBlank { "server" })
+                if (saved != null) {
+                    srvIconPath = saved
+                    Toast.makeText(context, "Server logo selected!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showAddServerDialog = false },
             containerColor = AnshColors.CardBg,
             title = { Text("Add Server", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AnshInputBox(value = srvName, onValueChange = { srvName = it }, placeholder = "Server Name")
-                    AnshInputBox(value = srvIp, onValueChange = { srvIp = it }, placeholder = "Server IP")
+                    AnshInputBox(value = srvName, onValueChange = { srvName = it }, placeholder = "Server Name (e.g. Banana SMP)")
+                    AnshInputBox(value = srvIp, onValueChange = { srvIp = it }, placeholder = "Server IP (e.g. play.bananasmp.net)")
+                    Row(
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { iconPicker.launch(arrayOf("image/*")) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = AnshColors.OrangeGlow, modifier = Modifier.size(16.dp))
+                        Text(if (srvIconPath != null) "Logo Selected ✓" else "Upload Server Logo (Optional)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (srvName.isNotBlank() && srvIp.isNotBlank()) {
-                        servers.add(McServer(srvName.trim(), srvIp.trim(), "Custom", 0xFFFF7A1A))
+                        val cleanName = srvName.trim()
+                        val glyph = if (cleanName.contains("banana", true)) "🍌" else ""
+                        servers.add(McServer(cleanName, srvIp.trim(), "Custom", 0xFFFF7A1A, glyph, srvIconPath))
                         showAddServerDialog = false
                     }
                 }) { Text("Save Server", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showAddServerDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) }
-            }
+            dismissButton = { TextButton(onClick = { showAddServerDialog = false }) { Text("Cancel", color = AnshColors.TextSecondary) } }
         )
     }
 }
@@ -625,38 +660,16 @@ fun GameDirectoryDialog(profile: McProfile, onDismiss: () -> Unit) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("mods", "resourcepacks", "shaderpacks", "saves").forEach { folder ->
                         val selected = activeSubfolder == folder
-                        Text(
-                            folder,
-                            color = if (selected) Color.White else AnshColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (selected) AnshColors.OrangeAccent else AnshColors.CardBgElevated)
-                                .clickable { activeSubfolder = folder }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Text(folder, color = if (selected) Color.White else AnshColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (selected) AnshColors.OrangeAccent else AnshColors.CardBgElevated).clickable { activeSubfolder = folder }.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AnshColors.BgDark)
-                        .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .padding(8.dp)
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().height(145.dp).clip(RoundedCornerShape(10.dp)).background(AnshColors.BgDark).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp)).padding(8.dp)) {
                     if (filesList.isEmpty()) {
                         Text("Folder '$activeSubfolder/' is empty.", color = AnshColors.TextMuted, fontSize = 11.sp, modifier = Modifier.align(Alignment.Center))
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(filesList) { file ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(AnshColors.CardBgElevated).padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(AnshColors.CardBgElevated).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(file.name, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AnshColors.OfflineDot, modifier = Modifier.size(16.dp).clickable { file.delete(); refreshTick++ })
                                 }
@@ -664,26 +677,22 @@ fun GameDirectoryDialog(profile: McProfile, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.OrangeAccent).clickable { filePicker.launch(arrayOf("*/*")) }.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.OrangeAccent).clickable { filePicker.launch(arrayOf("*/*")) }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Text("Import File", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    Row(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable {
-                            if (!AnshActions.openExternalFileManager(context, currentDir)) {
-                                Toast.makeText(context, currentDir.absolutePath, Toast.LENGTH_LONG).show()
-                            }
-                        }.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                    Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable {
+                        val mjIntent = context.packageManager.getLaunchIntentForPackage("com.mjlauncher.app")
+                            ?: context.packageManager.getLaunchIntentForPackage("net.kdt.pojavlaunch.mj")
+                        if (mjIntent != null) {
+                            context.startActivity(mjIntent)
+                        } else if (!AnshActions.openExternalFileManager(context, currentDir)) {
+                            Toast.makeText(context, currentDir.absolutePath, Toast.LENGTH_LONG).show()
+                        }
+                    }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AnshColors.TextPrimary, modifier = Modifier.size(15.dp))
-                        Text("Files App", color = AnshColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("MJLauncher / Files", color = AnshColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -693,74 +702,36 @@ fun GameDirectoryDialog(profile: McProfile, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AnshTopBar(
-    activeAccount: McAccount,
-    accounts: List<McAccount>,
-    onSelectAccount: (Int) -> Unit,
-    onAddAccountClick: () -> Unit,
-    onStatsClick: () -> Unit,
-    onDiscordClick: () -> Unit
-) {
+fun AnshTopBar(activeAccount: McAccount, accounts: List<McAccount>, onSelectAccount: (Int) -> Unit, onAddAccountClick: () -> Unit, onStatsClick: () -> Unit, onDiscordClick: () -> Unit) {
     var accountMenuOpen by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().height(50.dp).background(AnshColors.TopBarBg).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().height(50.dp).background(AnshColors.TopBarBg).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painter = painterResource(id = R.drawable.logo), contentDescription = "Ansh Logo", modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             Spacer(modifier = Modifier.width(10.dp))
             Text(AnshConfig.APP_NAME, color = AnshColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, letterSpacing = 1.sp)
         }
-
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.DiscordBlurple.copy(alpha = 0.2f)).border(1.dp, AnshColors.DiscordBlurple.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).clickable { onDiscordClick() }.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+            Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.DiscordBlurple.copy(alpha = 0.2f)).border(1.dp, AnshColors.DiscordBlurple.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).clickable { onDiscordClick() }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = Color(0xFF99AAB5), modifier = Modifier.size(14.dp))
                 Text("Discord", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-
-            Box(
-                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onStatsClick() },
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onStatsClick() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Notifications, contentDescription = null, tint = AnshColors.TextSecondary, modifier = Modifier.size(17.dp))
             }
-
             Box {
-                Row(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { accountMenuOpen = true }.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { accountMenuOpen = true }.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AsyncImage(model = activeAccount.headUrl, contentDescription = activeAccount.username, modifier = Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)).background(AnshColors.CardBgElevated), contentScale = ContentScale.Crop)
                     AnshUserBadgeName(username = activeAccount.username, fontSize = 12.sp, logoSize = 13.dp, textColor = AnshColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = AnshColors.TextSecondary, modifier = Modifier.size(15.dp))
                 }
-
                 DropdownMenu(expanded = accountMenuOpen, onDismissRequest = { accountMenuOpen = false }, modifier = Modifier.background(AnshColors.CardBgElevated)) {
                     accounts.forEachIndexed { idx, acc ->
-                        DropdownMenuItem(
-                            text = { AnshUserBadgeName(username = "${acc.username} (${acc.accountType})", fontSize = 12.sp, logoSize = 13.dp, textColor = AnshColors.TextPrimary, fontWeight = FontWeight.Medium) },
-                            onClick = { onSelectAccount(idx); accountMenuOpen = false }
-                        )
+                        DropdownMenuItem(text = { AnshUserBadgeName(username = "${acc.username} (${acc.accountType})", fontSize = 12.sp, logoSize = 13.dp, textColor = AnshColors.TextPrimary, fontWeight = FontWeight.Medium) }, onClick = { onSelectAccount(idx); accountMenuOpen = false })
                     }
-                    DropdownMenuItem(
-                        text = { Text("+ Sign In / Add Account", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
-                        onClick = { accountMenuOpen = false; onAddAccountClick() }
-                    )
+                    DropdownMenuItem(text = { Text("+ Sign In / Add Account", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp) }, onClick = { accountMenuOpen = false; onAddAccountClick() })
                 }
             }
-
-            Row(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onStatsClick() }.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onStatsClick() }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.BarChart, contentDescription = null, tint = AnshColors.OrangeAccent, modifier = Modifier.size(15.dp))
                 Text("Stats", color = AnshColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
@@ -770,21 +741,9 @@ fun AnshTopBar(
 
 @Composable
 fun AnshSidebar(currentTab: NavTab, onTabSelected: (NavTab) -> Unit) {
-    val topItems = listOf(
-        NavTab.PLAY to Icons.Rounded.SportsEsports,
-        NavTab.PROFILES to Icons.Rounded.GridView,
-        NavTab.EXPLORE to Icons.Rounded.Explore,
-        NavTab.CHAT to Icons.Rounded.ChatBubble,
-        NavTab.LOOKS to Icons.Rounded.Checkroom,
-        NavTab.SERVERS to Icons.Rounded.Dns
-    )
+    val topItems = listOf(NavTab.PLAY to Icons.Rounded.SportsEsports, NavTab.PROFILES to Icons.Rounded.GridView, NavTab.EXPLORE to Icons.Rounded.Explore, NavTab.CHAT to Icons.Rounded.ChatBubble, NavTab.LOOKS to Icons.Rounded.Checkroom, NavTab.SERVERS to Icons.Rounded.Dns)
     val bottomItems = listOf(NavTab.STORE to Icons.Rounded.ShoppingCart, NavTab.SETTINGS to Icons.Rounded.Settings)
-
-    Column(
-        modifier = Modifier.width(74.dp).fillMaxHeight().background(AnshColors.SidebarBg).verticalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
+    Column(modifier = Modifier.width(74.dp).fillMaxHeight().background(AnshColors.SidebarBg).verticalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             topItems.forEach { (tab, icon) -> SidebarNavButton(tab.label, icon, currentTab == tab) { onTabSelected(tab) } }
         }
@@ -799,10 +758,7 @@ fun AnshSidebar(currentTab: NavTab, onTabSelected: (NavTab) -> Unit) {
 
 @Composable
 fun SidebarNavButton(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) AnshColors.CardBgElevated else Color.Transparent).border(if (selected) 1.dp else 0.dp, if (selected) AnshColors.BorderSubtle else Color.Transparent, RoundedCornerShape(10.dp)).clickable { onClick() }.padding(vertical = 7.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) AnshColors.CardBgElevated else Color.Transparent).border(if (selected) 1.dp else 0.dp, if (selected) AnshColors.BorderSubtle else Color.Transparent, RoundedCornerShape(10.dp)).clickable { onClick() }.padding(vertical = 7.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, contentDescription = label, tint = if (selected) Color.White else AnshColors.TextSecondary, modifier = Modifier.size(19.dp))
         Spacer(modifier = Modifier.height(3.dp))
         Text(label, color = if (selected) Color.White else AnshColors.TextMuted, fontSize = 8.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
@@ -810,79 +766,27 @@ fun SidebarNavButton(label: String, icon: ImageVector, selected: Boolean, onClic
 }
 
 @Composable
-fun PlayHomeScreen(
-    activeAccount: McAccount,
-    profiles: List<McProfile>,
-    activeProfileIndex: Int,
-    onSelectProfile: (Int) -> Unit,
-    equippedCape: LookItem?,
-    friends: List<FriendStatus>,
-    servers: List<McServer>,
-    launchBannerText: String?,
-    onAddAccountClick: () -> Unit,
-    onOpenSkinUploader: () -> Unit,
-    onAddFriendClick: () -> Unit,
-    onAddServerClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    onJoinServer: (McServer) -> Unit,
-    onOpenDiscord: () -> Unit,
-    onOpenLooks: () -> Unit
-) {
+fun PlayHomeScreen(activeAccount: McAccount, profiles: List<McProfile>, activeProfileIndex: Int, onSelectProfile: (Int) -> Unit, equippedCape: LookItem?, friends: List<FriendStatus>, servers: List<McServer>, launchBannerText: String?, onAddAccountClick: () -> Unit, onOpenSkinUploader: () -> Unit, onAddFriendClick: () -> Unit, onAddServerClick: () -> Unit, onPlayClick: () -> Unit, onJoinServer: (McServer) -> Unit, onOpenDiscord: () -> Unit, onOpenLooks: () -> Unit) {
     val activeProfile = profiles.getOrElse(activeProfileIndex) { profiles.first() }
     var profileMenuExpanded by remember { mutableStateOf(false) }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            modifier = Modifier
-                .weight(1.9f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF1E1410), Color(0xFF141219), Color(0xFF0C0D12))))
-                .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp))
-                .padding(16.dp)
-        ) {
+        Box(modifier = Modifier.weight(1.9f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Brush.verticalGradient(listOf(Color(0xFF1E1410), Color(0xFF141219), Color(0xFF0C0D12)))).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp)).padding(16.dp)) {
             Row(modifier = Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg.copy(alpha = 0.85f)).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onOpenSkinUploader() }.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("Upload Skin", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg.copy(alpha = 0.85f)).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onOpenLooks() }.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("Cape: ${equippedCape?.name ?: "None"}", color = AnshColors.OrangeGlow, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg.copy(alpha = 0.85f)).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onOpenSkinUploader() }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Upload Skin", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg.copy(alpha = 0.85f)).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onOpenLooks() }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Cape: ${equippedCape?.name ?: "None"}", color = AnshColors.OrangeGlow, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
             }
-
-            Row(
-                modifier = Modifier.align(Alignment.Center).padding(bottom = 44.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
+            Row(modifier = Modifier.align(Alignment.Center).padding(bottom = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 AddAccountGhostSlot(onClick = onAddAccountClick)
-
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f)).border(1.dp, AnshColors.OrangeAccent.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 4.dp)
-                    ) {
+                    Box(modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f)).border(1.dp, AnshColors.OrangeAccent.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 4.dp)) {
                         AnshUserBadgeName(username = activeAccount.username, fontSize = 13.sp, logoSize = 15.dp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    AnshSkin3DViewer(
-                        username = activeAccount.username,
-                        customSkinPath = activeAccount.customSkinPath,
-                        customSkinUrl = activeAccount.customSkinUrl,
-                        isSlim = activeAccount.isSlimSkin,
-                        capeColorHex = equippedCape?.takeIf { !it.id.endsWith("none") }?.colorHex,
-                        capeUsesLogo = equippedCape?.usesLogo == true,
-                        pose = SkinPose.IDLE,
-                        modifier = Modifier.size(width = 140.dp, height = 165.dp)
-                    )
+                    AnshSkin3DViewer(username = activeAccount.username, customSkinPath = activeAccount.customSkinPath, customSkinUrl = activeAccount.customSkinUrl, isSlim = activeAccount.isSlimSkin, capeColorHex = equippedCape?.takeIf { !it.id.endsWith("none") }?.colorHex, capeUsesLogo = equippedCape?.usesLogo == true, pose = SkinPose.IDLE, modifier = Modifier.size(width = 140.dp, height = 165.dp))
                 }
-
                 AddAccountGhostSlot(onClick = onAddAccountClick)
             }
-
             Column(modifier = Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
                     Column(modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { profileMenuExpanded = true }.padding(4.dp)) {
@@ -894,32 +798,20 @@ fun PlayHomeScreen(
                         Text("${activeProfile.mcVersion} • ${activeProfile.loader} (${activeProfile.mods.count { it.enabled }} mods)", color = AnshColors.TextSecondary, fontSize = 12.sp)
                     }
                     DropdownMenu(expanded = profileMenuExpanded, onDismissRequest = { profileMenuExpanded = false }, modifier = Modifier.background(AnshColors.CardBgElevated)) {
-                        profiles.forEachIndexed { index, prof ->
-                            DropdownMenuItem(text = { Text("${prof.name} (${prof.mcVersion} ${prof.loader})", color = AnshColors.TextPrimary, fontSize = 12.sp) }, onClick = { onSelectProfile(index); profileMenuExpanded = false })
-                        }
+                        profiles.forEachIndexed { index, prof -> DropdownMenuItem(text = { Text("${prof.name} (${prof.mcVersion} ${prof.loader})", color = AnshColors.TextPrimary, fontSize = 12.sp) }, onClick = { onSelectProfile(index); profileMenuExpanded = false }) }
                     }
                 }
-
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(AnshColors.OrangeAccent, AnshColors.OrangeDeep))).clickable { onPlayClick() }.padding(horizontal = 30.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(AnshColors.OrangeAccent, AnshColors.OrangeDeep))).clickable { onPlayClick() }.padding(horizontal = 30.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(22.dp))
                         Text("Play", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                     }
-                    if (launchBannerText != null) {
-                        Text(launchBannerText, color = AnshColors.GreenInstalled, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.dp))
-                    }
+                    if (launchBannerText != null) Text(launchBannerText, color = AnshColors.GreenInstalled, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.dp))
                 }
             }
         }
 
-        Column(
-            modifier = Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp)).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("FRIENDS (${friends.size})", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text("+ Add", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.clickable { onAddFriendClick() })
@@ -939,7 +831,6 @@ fun PlayHomeScreen(
                     }
                 }
             }
-
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("SERVERS", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text("+ Add", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.clickable { onAddServerClick() })
@@ -947,9 +838,7 @@ fun PlayHomeScreen(
             servers.take(4).forEach { server ->
                 Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).clickable { onJoinServer(server) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(server.accentHex).copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                            Text(server.name.take(1).uppercase(), color = Color(server.accentHex), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                        }
+                        ServerIconBadge(server = server, size = 28.dp)
                         Column {
                             Text(server.name, color = AnshColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(server.address, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -958,11 +847,8 @@ fun PlayHomeScreen(
                     Icon(Icons.Rounded.PlayArrow, contentDescription = "Join", tint = AnshColors.TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
-
             Text("DISCORD", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Box(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF282F66), Color(0xFF1A1D36)))).border(1.dp, AnshColors.DiscordBlurple.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).clickable { onOpenDiscord() }.padding(10.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF282F66), Color(0xFF1A1D36)))).border(1.dp, AnshColors.DiscordBlurple.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).clickable { onOpenDiscord() }.padding(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Discord Cape", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
@@ -987,17 +873,7 @@ fun AddAccountGhostSlot(onClick: () -> Unit) {
 }
 
 @Composable
-fun ProfilesScreen(
-    profiles: List<McProfile>,
-    activeProfileIndex: Int,
-    onSelectProfile: (Int) -> Unit,
-    onCustomControlsClick: () -> Unit,
-    onEditControlClick: () -> Unit,
-    onOpenGameDirClick: () -> Unit,
-    onCreateProfileClick: () -> Unit,
-    onToggleMod: (Int, Int) -> Unit,
-    onLaunchProfile: () -> Unit
-) {
+fun ProfilesScreen(profiles: List<McProfile>, activeProfileIndex: Int, onSelectProfile: (Int) -> Unit, onCustomControlsClick: () -> Unit, onEditControlClick: () -> Unit, onOpenGameDirClick: () -> Unit, onCreateProfileClick: () -> Unit, onToggleMod: (Int, Int) -> Unit, onLaunchProfile: () -> Unit) {
     val selected = profiles.getOrElse(activeProfileIndex) { profiles.first() }
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1022,17 +898,12 @@ fun ProfilesScreen(
                 }
             }
         }
-
         Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles.indices.toList()) { idx ->
                     val prof = profiles[idx]
                     val isSelected = idx == activeProfileIndex
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (isSelected) AnshColors.CardBgElevated else AnshColors.CardBg).border(1.dp, if (isSelected) AnshColors.OrangeAccent else AnshColors.BorderSubtle, RoundedCornerShape(10.dp)).clickable { onSelectProfile(idx) }.padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (isSelected) AnshColors.CardBgElevated else AnshColors.CardBg).border(1.dp, if (isSelected) AnshColors.OrangeAccent else AnshColors.BorderSubtle, RoundedCornerShape(10.dp)).clickable { onSelectProfile(idx) }.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text(prof.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text("${prof.mcVersion} • ${prof.loader} • ${prof.mods.size} mods", color = AnshColors.TextSecondary, fontSize = 11.sp)
@@ -1041,11 +912,7 @@ fun ProfilesScreen(
                     }
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1.3f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(modifier = Modifier.weight(1.3f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("${selected.name} Mods", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -1056,20 +923,13 @@ fun ProfilesScreen(
                         Text("Launch", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
-
                 if (selected.mods.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No mods in this profile yet. Use Explore or Open Game Directory to add mods.", color = AnshColors.TextMuted, fontSize = 12.sp)
-                    }
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No mods in this profile yet.", color = AnshColors.TextMuted, fontSize = 12.sp) }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(selected.mods.indices.toList()) { mIdx ->
                             val mod = selected.mods[mIdx]
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column {
                                     Text(mod.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(if (mod.isBundledFpsMod) "Built-in FPS Mod (${mod.version})" else "v${mod.version}", color = if (mod.isBundledFpsMod) AnshColors.OrangeGlow else AnshColors.TextMuted, fontSize = 10.sp)
@@ -1103,7 +963,6 @@ fun ExploreScreen(activeProfile: McProfile, onInstallToggle: (ModrinthProject) -
     }
 
     LaunchedEffect(projectType) { triggerSearch() }
-
     val visibleList = modsList.filter { !onlyInstalled || installedNames.contains(it.title.lowercase()) }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1122,7 +981,6 @@ fun ExploreScreen(activeProfile: McProfile, onInstallToggle: (ModrinthProject) -
                     Text("Installed", color = if (onlyInstalled) Color.White else AnshColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (onlyInstalled) AnshColors.CardBgElevated else Color.Transparent).clickable { onlyInstalled = true }.padding(horizontal = 8.dp, vertical = 5.dp))
                 }
             }
-
             if (isLoading) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading from Modrinth...", color = AnshColors.TextSecondary, fontSize = 13.sp) }
             } else if (visibleList.isEmpty()) {
@@ -1148,7 +1006,6 @@ fun ExploreScreen(activeProfile: McProfile, onInstallToggle: (ModrinthProject) -
                 }
             }
         }
-
         Row(modifier = Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(12.dp)).background(AnshColors.TopBarBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("mod" to "Mods", "resourcepack" to "Resource Packs", "shader" to "Shaders", "modpack" to "Modpacks").forEach { (typeKey, label) ->
                 val selected = projectType == typeKey
@@ -1159,22 +1016,10 @@ fun ExploreScreen(activeProfile: McProfile, onInstallToggle: (ModrinthProject) -
 }
 
 @Composable
-fun LooksScreen(
-    activeAccount: McAccount,
-    equippedCapeId: String,
-    equippedCosmeticId: String,
-    equippedSkinId: String,
-    onOpenSkinUploader: () -> Unit,
-    onEquipLook: (LookItem) -> Unit,
-    onOpenDiscord: () -> Unit
-) {
+fun LooksScreen(activeAccount: McAccount, equippedCapeId: String, equippedCosmeticId: String, equippedSkinId: String, onOpenSkinUploader: () -> Unit, onEquipLook: (LookItem) -> Unit, onOpenDiscord: () -> Unit) {
     var activeCategory by remember { mutableStateOf("Capes") }
     val itemsInCategory = AnshDefaults.defaultLooks.filter { it.category == activeCategory }
-    val equippedId = when (activeCategory) {
-        "Capes" -> equippedCapeId
-        "Cosmetics" -> equippedCosmeticId
-        else -> equippedSkinId
-    }
+    val equippedId = when (activeCategory) { "Capes" -> equippedCapeId; "Cosmetics" -> equippedCosmeticId; else -> equippedSkinId }
     val equippedItem = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedId }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1187,34 +1032,23 @@ fun LooksScreen(
                         Text("+ Claim Discord Cape", color = AnshColors.OrangeGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp)).clickable { onOpenDiscord() }.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
-
                 LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(itemsInCategory) { item ->
                         val isEquipped = item.id == equippedId
-                        Box(
-                            modifier = Modifier.height(118.dp).clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(if (isEquipped) 1.5.dp else 1.dp, if (isEquipped) AnshColors.OrangeAccent else AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).clickable { onEquipLook(item) }.padding(10.dp)
-                        ) {
-                            if (isEquipped) {
-                                Box(modifier = Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(AnshColors.OrangeAccent), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                }
-                            }
+                        Box(modifier = Modifier.height(118.dp).clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(if (isEquipped) 1.5.dp else 1.dp, if (isEquipped) AnshColors.OrangeAccent else AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).clickable { onEquipLook(item) }.padding(10.dp)) {
+                            if (isEquipped) Box(modifier = Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(AnshColors.OrangeAccent), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp)) }
                             Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                                 Text(item.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                if (item.id.endsWith("none")) {
-                                    Icon(Icons.Rounded.Block, contentDescription = null, tint = AnshColors.TextMuted, modifier = Modifier.size(34.dp))
-                                } else {
-                                    Box(modifier = Modifier.size(width = 42.dp, height = 56.dp).clip(RoundedCornerShape(6.dp)).background(Color(item.colorHex)).border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                                        if (item.usesLogo) Image(painter = painterResource(id = R.drawable.logo), contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
-                                        else Icon(Icons.Rounded.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                    }
+                                if (item.id.endsWith("none")) Icon(Icons.Rounded.Block, contentDescription = null, tint = AnshColors.TextMuted, modifier = Modifier.size(34.dp))
+                                else Box(modifier = Modifier.size(width = 42.dp, height = 56.dp).clip(RoundedCornerShape(6.dp)).background(Color(item.colorHex)).border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                                    if (item.usesLogo) Image(painter = painterResource(id = R.drawable.logo), contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                                    else Icon(Icons.Rounded.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
                     }
                 }
             }
-
             Row(modifier = Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(12.dp)).background(AnshColors.TopBarBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Cosmetics", "Skins", "Capes").forEach { cat ->
                     val selected = activeCategory == cat
@@ -1222,24 +1056,9 @@ fun LooksScreen(
                 }
             }
         }
-
-        Column(
-            modifier = Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp)).padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
             Text("360° Preview", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-            AnshSkin3DViewer(
-                username = activeAccount.username,
-                customSkinPath = activeAccount.customSkinPath,
-                customSkinUrl = activeAccount.customSkinUrl,
-                isSlim = activeAccount.isSlimSkin,
-                capeColorHex = equippedCapeId.let { id -> AnshDefaults.defaultLooks.firstOrNull { it.id == id }?.takeIf { !it.id.endsWith("none") }?.colorHex },
-                capeUsesLogo = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedCapeId }?.usesLogo == true,
-                initialYawDeg = if (activeCategory == "Capes") 180f else 24f,
-                pose = SkinPose.IDLE,
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            )
+            AnshSkin3DViewer(username = activeAccount.username, customSkinPath = activeAccount.customSkinPath, customSkinUrl = activeAccount.customSkinUrl, isSlim = activeAccount.isSlimSkin, capeColorHex = equippedCapeId.let { id -> AnshDefaults.defaultLooks.firstOrNull { it.id == id }?.takeIf { !it.id.endsWith("none") }?.colorHex }, capeUsesLogo = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedCapeId }?.usesLogo == true, initialYawDeg = if (activeCategory == "Capes") 180f else 24f, pose = SkinPose.IDLE, modifier = Modifier.weight(1f).fillMaxWidth())
             Text("Drag to rotate • Equipped: ${equippedItem?.name ?: "None"}", color = AnshColors.TextSecondary, fontSize = 10.sp)
         }
     }
@@ -1254,49 +1073,36 @@ fun ChatScreen(activeAccount: McAccount, friends: List<FriendStatus>, messages: 
                 Text("Friends", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Icon(Icons.Rounded.PersonAdd, contentDescription = "Add Friend", tint = AnshColors.OrangeAccent, modifier = Modifier.size(18.dp).clickable { onAddFriendClick() })
             }
-            if (friends.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("No friends added yet.", color = AnshColors.TextMuted, fontSize = 11.sp) }
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(friends) { f ->
-                        Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AsyncImage(model = f.headUrl, contentDescription = f.name, modifier = Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
-                            Column {
-                                Text(f.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(f.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1)
-                            }
-                        }
+            if (friends.isEmpty()) Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("No friends added yet.", color = AnshColors.TextMuted, fontSize = 11.sp) }
+            else LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(friends) { f ->
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.CardBgElevated).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AsyncImage(model = f.headUrl, contentDescription = f.name, modifier = Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                        Column { Text(f.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Text(f.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1) }
                     }
                 }
             }
-            Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.DiscordBlurple).clickable { onOpenDiscord() }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text("Open Discord Server", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            }
+            Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AnshColors.DiscordBlurple).clickable { onOpenDiscord() }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) { Text("Open Discord Server", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
         }
         Column(modifier = Modifier.weight(1.8f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(12.dp)) {
             Text("# ansh-launcher-chat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            if (messages.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("No messages yet.", color = AnshColors.TextMuted, fontSize = 12.sp) }
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(messages) { msg ->
-                        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (msg.isMine) AnshColors.OrangeAccent.copy(alpha = 0.14f) else AnshColors.CardBgElevated).padding(9.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                AnshUserBadgeName(username = msg.sender, fontSize = 12.sp, logoSize = 13.dp, textColor = if (msg.isMine) AnshColors.OrangeGlow else Color.White)
-                                Text(msg.time, color = AnshColors.TextMuted, fontSize = 10.sp)
-                            }
-                            Text(msg.text, color = AnshColors.TextPrimary, fontSize = 12.sp)
+            if (messages.isEmpty()) Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("No messages yet.", color = AnshColors.TextMuted, fontSize = 12.sp) }
+            else LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(messages) { msg ->
+                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (msg.isMine) AnshColors.OrangeAccent.copy(alpha = 0.14f) else AnshColors.CardBgElevated).padding(9.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AnshUserBadgeName(username = msg.sender, fontSize = 12.sp, logoSize = 13.dp, textColor = if (msg.isMine) AnshColors.OrangeGlow else Color.White)
+                            Text(msg.time, color = AnshColors.TextMuted, fontSize = 10.sp)
                         }
+                        Text(msg.text, color = AnshColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.weight(1f)) { AnshInputBox(value = inputText, onValueChange = { inputText = it }, placeholder = "Message as ${activeAccount.username}...") }
-                Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(AnshColors.OrangeAccent).clickable { onSendMessage(inputText); inputText = "" }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
+                Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(AnshColors.OrangeAccent).clickable { onSendMessage(inputText); inputText = "" }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
     }
@@ -1316,7 +1122,7 @@ fun ServersScreen(servers: List<McServer>, onAddServerClick: () -> Unit, onDelet
             items(servers) { srv ->
                 Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AnshColors.CardBg).border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                        Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(srv.accentHex).copy(alpha = 0.22f)), contentAlignment = Alignment.Center) { Text(srv.name.take(1).uppercase(), color = Color(srv.accentHex), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
+                        ServerIconBadge(server = srv, size = 42.dp)
                         Column {
                             Text(srv.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                             Text(srv.address, color = AnshColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1355,10 +1161,7 @@ fun StatisticsScreen(activeAccount: McAccount, sessionsPlayed: Int, profilesCoun
 
 @Composable
 fun StatKpi(value: String, label: String) {
-    Column {
-        Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Text(label, color = AnshColors.TextMuted, fontSize = 10.sp)
-    }
+    Column { Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp); Text(label, color = AnshColors.TextMuted, fontSize = 10.sp) }
 }
 
 @Composable
@@ -1427,10 +1230,7 @@ fun SettingsScreen(settings: LauncherSettings, onSettingsChange: (LauncherSettin
 @Composable
 fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(subtitle, color = AnshColors.TextMuted, fontSize = 11.sp)
-        }
+        Column(modifier = Modifier.weight(1f)) { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp); Text(subtitle, color = AnshColors.TextMuted, fontSize = 11.sp) }
         Switch(checked = checked, onCheckedChange = onCheckedChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AnshColors.OrangeAccent))
     }
 }
