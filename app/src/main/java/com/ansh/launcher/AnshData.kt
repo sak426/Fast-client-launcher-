@@ -18,7 +18,7 @@ import java.util.Locale
 
 object AnshConfig {
     const val APP_NAME = "ANSH LAUNCHER"
-    const val APP_VERSION = "v1.0.2"
+    const val APP_VERSION = "v1.0.3"
     const val DISCORD_URL = "https://discord.gg/xgHjk5h2aq"
     const val DEFAULT_MC_VERSION = "1.21.11"
     const val BUNDLED_FPS_MOD_ASSET = "mods/ansh-sodium.jar"
@@ -71,9 +71,16 @@ enum class NavTab(val label: String) {
 
 data class McAccount(
     val username: String,
-    val isMicrosoft: Boolean = false,
-    val status: String = "Ready"
+    val accountType: String = "Offline", // "Microsoft", "Google", "Offline"
+    val email: String = "",
+    val status: String = "Ready",
+    val customSkinPath: String? = null,
+    val customSkinUrl: String? = null,
+    val isSlimSkin: Boolean = false
 ) {
+    val isMicrosoft: Boolean
+        get() = accountType.equals("Microsoft", ignoreCase = true)
+
     val headUrl: String
         get() = "https://mc-heads.net/avatar/${username.ifBlank { "Steve" }}/64"
 
@@ -152,7 +159,7 @@ data class LauncherSettings(
 
 object AnshDefaults {
     val defaultAccounts = listOf(
-        McAccount(username = "Ansh", isMicrosoft = false, status = "Ready")
+        McAccount(username = "Ansh", accountType = "Offline", email = "", status = "Ready")
     )
 
     // Only ONE pre-created profile (1.21.11 Fabric) with bundled Ansh Sodium FPS mod
@@ -263,7 +270,7 @@ object AnshNetwork {
                 connectTimeout = 6000
                 readTimeout = 6000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.2 (github.com/sak426)")
+                setRequestProperty("User-Agent", "AnshLauncher/1.0.3 (github.com/sak426)")
             }
             if (conn.responseCode == 200) {
                 val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -412,6 +419,11 @@ object AnshActions {
             put("version", profile.mcVersion)
             put("loader", profile.loader)
             put("player", account.username)
+            put("accountType", account.accountType)
+            put("email", account.email)
+            put("customSkinPath", account.customSkinPath ?: "")
+            put("customSkinUrl", account.customSkinUrl ?: "")
+            put("isSlimSkin", account.isSlimSkin)
             put("anshLogoBadge", true)
             put("anshSodiumIncluded", fpsModReady)
             put("ramMb", settings.ramMb)
