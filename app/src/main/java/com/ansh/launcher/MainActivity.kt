@@ -3,7 +3,9 @@ package com.ansh.launcher
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,13 +38,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Notifications
@@ -56,6 +60,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,6 +83,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,12 +96,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,47 +130,127 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// FastClient-style small Ansh Launcher logo badge next to username
+@Composable
+fun AnshUserBadgeName(
+    username: String,
+    fontSize: TextUnit = 13.sp,
+    logoSize: Dp = 15.dp,
+    textColor: Color = Color.White,
+    fontWeight: FontWeight = FontWeight.Bold
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.logo),
+            contentDescription = "Ansh Badge",
+            modifier = Modifier
+                .size(logoSize)
+                .clip(RoundedCornerShape(3.dp)),
+            contentScale = ContentScale.Crop
+        )
+        Text(
+            text = username,
+            color = textColor,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 fun AnshLauncherApp() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val initialState = remember { AnshStorage.loadState(context) }
 
     var currentTab by remember { mutableStateOf(NavTab.PLAY) }
 
-    val accounts = remember { mutableStateListOf<McAccount>().apply { addAll(AnshDefaults.defaultAccounts) } }
-    var activeAccountIndex by remember { mutableIntStateOf(0) }
+    val accounts = remember { mutableStateListOf<McAccount>().apply { addAll(initialState.accounts) } }
+    var activeAccountIndex by remember { mutableIntStateOf(initialState.activeAccountIndex) }
     val activeAccount = accounts.getOrElse(activeAccountIndex) { AnshDefaults.defaultAccounts.first() }
 
-    val profiles = remember { mutableStateListOf<McProfile>().apply { addAll(AnshDefaults.defaultProfiles) } }
-    var activeProfileIndex by remember { mutableIntStateOf(0) }
+    val profiles = remember { mutableStateListOf<McProfile>().apply { addAll(initialState.profiles) } }
+    var activeProfileIndex by remember { mutableIntStateOf(initialState.activeProfileIndex) }
     val activeProfile = profiles.getOrElse(activeProfileIndex) { AnshDefaults.defaultProfiles.first() }
 
     var mcVersions by remember { mutableStateOf(AnshDefaults.fallbackVersions) }
-    val servers = remember { mutableStateListOf<McServer>().apply { addAll(AnshDefaults.defaultServers) } }
-    val chatMessages = remember { mutableStateListOf<ChatMessage>().apply { addAll(AnshDefaults.defaultMessages) } }
+    val servers = remember { mutableStateListOf<McServer>().apply { addAll(initialState.servers) } }
+    val friends = remember { mutableStateListOf<FriendStatus>().apply { addAll(initialState.friends) } }
+    val chatMessages = remember { mutableStateListOf<ChatMessage>().apply { addAll(initialState.chatMessages) } }
 
-    var equippedCapeId by remember { mutableStateOf("cape_ansh") }
-    var equippedCosmeticId by remember { mutableStateOf("cos_cap") }
-    var equippedSkinId by remember { mutableStateOf("skin_default") }
+    var equippedCapeId by remember { mutableStateOf(initialState.equippedCapeId) }
+    var equippedCosmeticId by remember { mutableStateOf(initialState.equippedCosmeticId) }
+    var equippedSkinId by remember { mutableStateOf(initialState.equippedSkinId) }
 
-    var settings by remember { mutableStateOf(LauncherSettings()) }
-    var sessionsCount by remember { mutableIntStateOf(21) }
+    var settings by remember { mutableStateOf(initialState.settings) }
+    var sessionsCount by remember { mutableIntStateOf(initialState.sessionsCount) }
     var launchBannerText by remember { mutableStateOf<String?>(null) }
+
+    val controlPresets = remember { mutableStateListOf<ControlPreset>().apply { addAll(initialState.controlPresets) } }
+    var activeControlPresetIndex by remember { mutableIntStateOf(initialState.activeControlPresetIndex) }
+    val activeControlPreset = controlPresets.getOrElse(activeControlPresetIndex) { AnshControlDefaults.defaultPresets().first() }
 
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var showCreateProfileDialog by remember { mutableStateOf(false) }
     var showAddServerDialog by remember { mutableStateOf(false) }
+    var showAddFriendDialog by remember { mutableStateOf(false) }
+    var showGameDirDialog by remember { mutableStateOf(false) }
+    var showCustomControlsDialog by remember { mutableStateOf(false) }
+    var showControlEditor by remember { mutableStateOf(false) }
 
-    // Fetch live Mojang release versions in background
+    // AUTOMATIC PERMANENT SAVE: Never resets even if app is swiped from background
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            AnshSavedState(
+                accounts = accounts.toList(),
+                activeAccountIndex = activeAccountIndex,
+                profiles = profiles.toList(),
+                activeProfileIndex = activeProfileIndex,
+                servers = servers.toList(),
+                friends = friends.toList(),
+                chatMessages = chatMessages.toList(),
+                equippedCapeId = equippedCapeId,
+                equippedCosmeticId = equippedCosmeticId,
+                equippedSkinId = equippedSkinId,
+                settings = settings,
+                sessionsCount = sessionsCount,
+                controlPresets = controlPresets.toList(),
+                activeControlPresetIndex = activeControlPresetIndex
+            )
+        }.collect { latestState ->
+            AnshStorage.saveState(context, latestState)
+        }
+    }
+
+    // Fetch live Mojang versions & sync bundled Ansh Sodium FPS mod
     LaunchedEffect(Unit) {
         mcVersions = AnshNetwork.fetchMinecraftVersions()
+        AnshActions.syncBundledFpsMod(context, activeProfile)
+    }
+
+    // FULLSCREEN BLACK SCREEN CONTROL EDITOR (Mojo / MJ Launcher style)
+    if (showControlEditor) {
+        BlackScreenControlEditor(
+            preset = activeControlPreset,
+            onSavePreset = { updated ->
+                if (activeControlPresetIndex in controlPresets.indices) {
+                    controlPresets[activeControlPresetIndex] = updated
+                }
+            },
+            onExit = { showControlEditor = false }
+        )
+        return
     }
 
     fun launchCurrentProfile(serverAddress: String? = null) {
         sessionsCount += 1
         val msg = AnshActions.prepareAndLaunchProfile(context, activeProfile, activeAccount, settings)
         launchBannerText = if (serverAddress != null) {
-            "Connecting to $serverAddress • $msg"
+            "Server: $serverAddress • $msg"
         } else {
             msg
         }
@@ -174,7 +262,6 @@ fun AnshLauncherApp() {
             .fillMaxSize()
             .background(AnshColors.BgDark)
     ) {
-        // TOP HEADER BAR (FastClient style)
         AnshTopBar(
             activeAccount = activeAccount,
             accounts = accounts,
@@ -191,7 +278,6 @@ fun AnshLauncherApp() {
                 .background(AnshColors.BorderSubtle)
         )
 
-        // BODY: LEFT SIDEBAR + MAIN SCREEN
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
             AnshSidebar(
                 currentTab = currentTab,
@@ -219,9 +305,12 @@ fun AnshLauncherApp() {
                         activeProfileIndex = activeProfileIndex,
                         onSelectProfile = { activeProfileIndex = it },
                         equippedCape = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedCapeId },
+                        friends = friends,
                         servers = servers,
                         launchBannerText = launchBannerText,
                         onAddAccountClick = { showAddAccountDialog = true },
+                        onAddFriendClick = { showAddFriendDialog = true },
+                        onAddServerClick = { showAddServerDialog = true },
                         onPlayClick = { launchCurrentProfile() },
                         onJoinServer = { srv -> launchCurrentProfile(srv.address) },
                         onOpenDiscord = { AnshActions.openUrl(context, AnshConfig.DISCORD_URL) },
@@ -232,13 +321,21 @@ fun AnshLauncherApp() {
                         profiles = profiles,
                         activeProfileIndex = activeProfileIndex,
                         onSelectProfile = { activeProfileIndex = it },
+                        onCustomControlsClick = { showCustomControlsDialog = true },
+                        onEditControlClick = { showControlEditor = true },
+                        onOpenGameDirClick = {
+                            AnshActions.syncBundledFpsMod(context, activeProfile)
+                            showGameDirDialog = true
+                        },
                         onCreateProfileClick = { showCreateProfileDialog = true },
                         onToggleMod = { profIdx, modIdx ->
                             val prof = profiles[profIdx]
                             val updatedMods = prof.mods.toMutableList()
                             val target = updatedMods[modIdx]
                             updatedMods[modIdx] = target.copy(enabled = !target.enabled)
-                            profiles[profIdx] = prof.copy(mods = updatedMods)
+                            val updatedProf = prof.copy(mods = updatedMods)
+                            profiles[profIdx] = updatedProf
+                            AnshActions.syncBundledFpsMod(context, updatedProf)
                         },
                         onLaunchProfile = { launchCurrentProfile() }
                     )
@@ -253,7 +350,7 @@ fun AnshLauncherApp() {
                                 Toast.makeText(context, "Removed ${mod.title}", Toast.LENGTH_SHORT).show()
                             } else {
                                 currentMods.add(ProfileMod(mod.title, activeProfile.mcVersion, true))
-                                Toast.makeText(context, "Installed ${mod.title} into ${activeProfile.name}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Added ${mod.title} to ${activeProfile.name}", Toast.LENGTH_SHORT).show()
                             }
                             profiles[activeProfileIndex] = activeProfile.copy(mods = currentMods)
                         }
@@ -261,7 +358,9 @@ fun AnshLauncherApp() {
 
                     NavTab.CHAT -> ChatScreen(
                         activeAccount = activeAccount,
+                        friends = friends,
                         messages = chatMessages,
+                        onAddFriendClick = { showAddFriendDialog = true },
                         onSendMessage = { text ->
                             if (text.isNotBlank()) {
                                 chatMessages.add(ChatMessage(activeAccount.username, text.trim(), "Now", true))
@@ -289,13 +388,16 @@ fun AnshLauncherApp() {
                     NavTab.SERVERS -> ServersScreen(
                         servers = servers,
                         onAddServerClick = { showAddServerDialog = true },
+                        onDeleteServer = { srv -> servers.remove(srv) },
                         onJoinServer = { srv -> launchCurrentProfile(srv.address) },
                         onOpenDiscord = { AnshActions.openUrl(context, AnshConfig.DISCORD_URL) }
                     )
 
                     NavTab.STATS -> StatisticsScreen(
                         activeAccount = activeAccount,
-                        sessionsPlayed = sessionsCount
+                        sessionsPlayed = sessionsCount,
+                        profilesCount = profiles.size,
+                        serversCount = servers.size
                     )
 
                     NavTab.STORE -> StoreScreen(
@@ -319,6 +421,35 @@ fun AnshLauncherApp() {
         }
     }
 
+    // DIALOG: CUSTOM GAME CONTROLS
+    if (showCustomControlsDialog) {
+        CustomControlsDialog(
+            presets = controlPresets,
+            activePresetIndex = activeControlPresetIndex,
+            onSelectPreset = { idx -> activeControlPresetIndex = idx },
+            onAddPreset = { preset ->
+                controlPresets.add(preset)
+                activeControlPresetIndex = controlPresets.lastIndex
+            },
+            onDeletePreset = { idx ->
+                if (controlPresets.size > 1 && idx in controlPresets.indices) {
+                    controlPresets.removeAt(idx)
+                    activeControlPresetIndex = activeControlPresetIndex.coerceIn(0, controlPresets.lastIndex)
+                }
+            },
+            onOpenEditor = { showControlEditor = true },
+            onDismiss = { showCustomControlsDialog = false }
+        )
+    }
+
+    // DIALOG: OPEN GAME DIRECTORY
+    if (showGameDirDialog) {
+        GameDirectoryDialog(
+            profile = activeProfile,
+            onDismiss = { showGameDirDialog = false }
+        )
+    }
+
     // DIALOG: ADD ACCOUNT
     if (showAddAccountDialog) {
         var nameInput by remember { mutableStateOf("") }
@@ -333,14 +464,14 @@ fun AnshLauncherApp() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Enter a Minecraft username (Offline / Cracked) or tag as Microsoft profile:",
+                        "Enter your Minecraft username (Offline / Microsoft):",
                         color = AnshColors.TextSecondary,
                         fontSize = 12.sp
                     )
                     AnshInputBox(
                         value = nameInput,
                         onValueChange = { nameInput = it },
-                        placeholder = "Username (e.g. AnshPvP)"
+                        placeholder = "Username (e.g. Ansh_TY8476)"
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +498,7 @@ fun AnshLauncherApp() {
                     onClick = {
                         val clean = nameInput.trim()
                         if (clean.isNotEmpty()) {
-                            accounts.add(McAccount(clean, isMicrosoft, "Ready to Play"))
+                            accounts.add(McAccount(clean, isMicrosoft, "Ready"))
                             activeAccountIndex = accounts.lastIndex
                             showAddAccountDialog = false
                         }
@@ -384,12 +515,49 @@ fun AnshLauncherApp() {
         )
     }
 
+    // DIALOG: ADD FRIEND
+    if (showAddFriendDialog) {
+        var friendName by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showAddFriendDialog = false },
+            containerColor = AnshColors.CardBg,
+            title = { Text("Add Friend", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter your friend's Minecraft username:", color = AnshColors.TextSecondary, fontSize = 12.sp)
+                    AnshInputBox(value = friendName, onValueChange = { friendName = it }, placeholder = "Friend username")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = friendName.trim()
+                        if (clean.isNotEmpty()) {
+                            friends.add(FriendStatus(clean, "Added Friend", true))
+                            showAddFriendDialog = false
+                        }
+                    }
+                ) {
+                    Text("Add", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddFriendDialog = false }) {
+                    Text("Cancel", color = AnshColors.TextSecondary)
+                }
+            }
+        )
+    }
+
     // DIALOG: CREATE PROFILE
     if (showCreateProfileDialog) {
         var profName by remember { mutableStateOf("1.21.11-Custom") }
         var selectedVersion by remember { mutableStateOf(mcVersions.firstOrNull() ?: AnshConfig.DEFAULT_MC_VERSION) }
         var selectedLoader by remember { mutableStateOf("Fabric") }
         var versionDropdownOpen by remember { mutableStateOf(false) }
+
+        val fpsModSupported = AnshConfig.isAnshSodiumSupported(selectedVersion, selectedLoader)
 
         AlertDialog(
             onDismissRequest = { showCreateProfileDialog = false },
@@ -460,25 +628,44 @@ fun AnshLauncherApp() {
                             }
                         }
                     }
+
+                    Text(
+                        text = if (fpsModSupported) {
+                            "✓ Ansh Sodium FPS Mod auto-enabled (1.21 - 1.21.11)"
+                        } else {
+                            "Note: Ansh Sodium FPS Mod only supports Fabric 1.21 - 1.21.11"
+                        },
+                        color = if (fpsModSupported) AnshColors.GreenInstalled else AnshColors.TextMuted,
+                        fontSize = 11.sp
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         val finalName = profName.trim().ifEmpty { "$selectedVersion-$selectedLoader" }
-                        profiles.add(
-                            McProfile(
-                                id = "p_${System.currentTimeMillis()}",
-                                name = finalName,
-                                mcVersion = selectedVersion,
-                                loader = selectedLoader,
-                                mods = if (selectedLoader == "Fabric") listOf(
-                                    ProfileMod("Fabric API", selectedVersion, true),
-                                    ProfileMod("Sodium", selectedVersion, true)
-                                ) else emptyList()
+                        val initialMods = if (fpsModSupported) {
+                            listOf(
+                                ProfileMod(
+                                    name = "Ansh Sodium (FPS Boost)",
+                                    version = "1.21 - 1.21.11",
+                                    enabled = true,
+                                    isBundledFpsMod = true
+                                )
                             )
+                        } else {
+                            emptyList()
+                        }
+                        val newProfile = McProfile(
+                            id = "p_${System.currentTimeMillis()}",
+                            name = finalName,
+                            mcVersion = selectedVersion,
+                            loader = selectedLoader,
+                            mods = initialMods
                         )
+                        profiles.add(newProfile)
                         activeProfileIndex = profiles.lastIndex
+                        AnshActions.syncBundledFpsMod(context, newProfile)
                         showCreateProfileDialog = false
                     }
                 ) {
@@ -501,7 +688,7 @@ fun AnshLauncherApp() {
         AlertDialog(
             onDismissRequest = { showAddServerDialog = false },
             containerColor = AnshColors.CardBg,
-            title = { Text("Add Custom Server", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text("Add Server", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AnshInputBox(value = srvName, onValueChange = { srvName = it }, placeholder = "Server Name (e.g. My SMP)")
@@ -512,7 +699,7 @@ fun AnshLauncherApp() {
                 TextButton(
                     onClick = {
                         if (srvName.isNotBlank() && srvIp.isNotBlank()) {
-                            servers.add(McServer(srvName.trim(), srvIp.trim(), 1, "Custom", 0xFFFF7A1A))
+                            servers.add(McServer(srvName.trim(), srvIp.trim(), "Custom", 0xFFFF7A1A))
                             showAddServerDialog = false
                         }
                     }
@@ -527,6 +714,162 @@ fun AnshLauncherApp() {
             }
         )
     }
+}
+
+@Composable
+fun GameDirectoryDialog(
+    profile: McProfile,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val baseDir = remember(profile.id) { AnshActions.getProfileDir(context, profile) }
+    var activeSubfolder by remember { mutableStateOf("mods") }
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    val currentDir = File(baseDir, activeSubfolder)
+    val filesList = remember(activeSubfolder, refreshTick, profile.id) {
+        currentDir.listFiles()?.sortedBy { it.name.lowercase() } ?: emptyList()
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val copiedName = AnshActions.importFileToSubfolder(context, uri, currentDir)
+            if (copiedName != null) {
+                Toast.makeText(context, "Added '$copiedName' to $activeSubfolder/", Toast.LENGTH_SHORT).show()
+                refreshTick++
+            } else {
+                Toast.makeText(context, "Failed to import file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AnshColors.CardBg,
+        title = {
+            Column {
+                Text("Game Directory • ${profile.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(baseDir.absolutePath, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("mods", "resourcepacks", "shaderpacks", "saves").forEach { folder ->
+                        val selected = activeSubfolder == folder
+                        Text(
+                            text = folder,
+                            color = if (selected) Color.White else AnshColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) AnshColors.OrangeAccent else AnshColors.CardBgElevated)
+                                .clickable { activeSubfolder = folder }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AnshColors.BgDark)
+                        .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(8.dp)
+                ) {
+                    if (filesList.isEmpty()) {
+                        Text(
+                            "Folder '$activeSubfolder/' is empty.\nTap 'Import File' to add mods or packs.",
+                            color = AnshColors.TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(filesList) { file ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(AnshColors.CardBgElevated)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        file.name,
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Delete",
+                                        tint = AnshColors.OfflineDot,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable {
+                                                file.delete()
+                                                refreshTick++
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AnshColors.OrangeAccent)
+                            .clickable { filePicker.launch(arrayOf("*/*")) }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Text("Import File", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AnshColors.CardBgElevated)
+                            .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val opened = AnshActions.openExternalFileManager(context, currentDir)
+                                if (!opened) {
+                                    Toast.makeText(context, "Folder Path: ${currentDir.absolutePath}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AnshColors.TextPrimary, modifier = Modifier.size(15.dp))
+                        Text("Files App", color = AnshColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = AnshColors.OrangeAccent, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable
@@ -549,7 +892,6 @@ fun AnshTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Brand Logo + Name
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(id = R.drawable.logo),
@@ -569,12 +911,10 @@ fun AnshTopBar(
             )
         }
 
-        // Right Pills (Discord, Notifications, Account Switcher, Stats)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Discord Quick Pill
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -589,7 +929,6 @@ fun AnshTopBar(
                 Text("Discord", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            // Notification Bell
             Box(
                 modifier = Modifier
                     .size(32.dp)
@@ -600,17 +939,8 @@ fun AnshTopBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Rounded.Notifications, contentDescription = null, tint = AnshColors.TextSecondary, modifier = Modifier.size(17.dp))
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(AnshColors.OrangeAccent)
-                )
             }
 
-            // Account Pill
             Box {
                 Row(
                     modifier = Modifier
@@ -620,7 +950,7 @@ fun AnshTopBar(
                         .clickable { accountMenuOpen = true }
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     AsyncImage(
                         model = activeAccount.headUrl,
@@ -631,12 +961,12 @@ fun AnshTopBar(
                             .background(AnshColors.CardBgElevated),
                         contentScale = ContentScale.Crop
                     )
-                    Text(
-                        text = activeAccount.username,
-                        color = AnshColors.TextPrimary,
+                    AnshUserBadgeName(
+                        username = activeAccount.username,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        logoSize = 13.dp,
+                        textColor = AnshColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Icon(
                         Icons.Rounded.KeyboardArrowDown,
@@ -654,10 +984,12 @@ fun AnshTopBar(
                     accounts.forEachIndexed { idx, acc ->
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    "${acc.username} (${if (acc.isMicrosoft) "MS" else "Offline"})",
-                                    color = AnshColors.TextPrimary,
-                                    fontSize = 12.sp
+                                AnshUserBadgeName(
+                                    username = "${acc.username} (${if (acc.isMicrosoft) "MS" else "Offline"})",
+                                    fontSize = 12.sp,
+                                    logoSize = 13.dp,
+                                    textColor = AnshColors.TextPrimary,
+                                    fontWeight = FontWeight.Medium
                                 )
                             },
                             onClick = {
@@ -678,7 +1010,6 @@ fun AnshTopBar(
                 }
             }
 
-            // Stats Quick Pill
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -800,7 +1131,7 @@ fun SidebarNavButton(
 }
 
 // ==========================================
-// 1. PLAY HOME SCREEN (Exact FastClient Layout)
+// 1. PLAY HOME SCREEN
 // ==========================================
 @Composable
 fun PlayHomeScreen(
@@ -809,9 +1140,12 @@ fun PlayHomeScreen(
     activeProfileIndex: Int,
     onSelectProfile: (Int) -> Unit,
     equippedCape: LookItem?,
+    friends: List<FriendStatus>,
     servers: List<McServer>,
     launchBannerText: String?,
     onAddAccountClick: () -> Unit,
+    onAddFriendClick: () -> Unit,
+    onAddServerClick: () -> Unit,
     onPlayClick: () -> Unit,
     onJoinServer: (McServer) -> Unit,
     onOpenDiscord: () -> Unit,
@@ -824,7 +1158,6 @@ fun PlayHomeScreen(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // CENTER HERO STAGE CARD
         Box(
             modifier = Modifier
                 .weight(1.9f)
@@ -842,29 +1175,23 @@ fun PlayHomeScreen(
                 .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(14.dp))
                 .padding(16.dp)
         ) {
-            // Top-right Quick Cosmetics/Discord Badge
-            Row(
-                modifier = Modifier.align(Alignment.TopEnd),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AnshColors.CardBg.copy(alpha = 0.85f))
+                    .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
+                    .clickable { onOpenLooks() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AnshColors.CardBg.copy(alpha = 0.85f))
-                        .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
-                        .clickable { onOpenLooks() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        "Cape: ${equippedCape?.name ?: "None"}",
-                        color = AnshColors.OrangeGlow,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Text(
+                    "Cape: ${equippedCape?.name ?: "None"}",
+                    color = AnshColors.OrangeGlow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
-            // Center 3-Slot Player Showcase (Add Account | Active Player | Add Account)
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -875,16 +1202,21 @@ fun PlayHomeScreen(
                 AddAccountGhostSlot(onClick = onAddAccountClick)
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = activeAccount.username,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .border(1.dp, AnshColors.OrangeAccent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        AnshUserBadgeName(
+                            username = activeAccount.username,
+                            fontSize = 13.sp,
+                            logoSize = 15.dp,
+                            textColor = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     AsyncImage(
                         model = activeAccount.bodyUrl,
@@ -897,7 +1229,6 @@ fun PlayHomeScreen(
                 AddAccountGhostSlot(onClick = onAddAccountClick)
             }
 
-            // Bottom-Left Version Dropdown + Orange PLAY Button
             Column(
                 modifier = Modifier.align(Alignment.BottomStart),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -925,7 +1256,7 @@ fun PlayHomeScreen(
                             )
                         }
                         Text(
-                            text = "${activeProfile.mcVersion} • Ansh Launcher (${activeProfile.mods.count { it.enabled }} mods)",
+                            text = "${activeProfile.mcVersion} • ${activeProfile.loader} (${activeProfile.mods.count { it.enabled }} mods)",
                             color = AnshColors.TextSecondary,
                             fontSize = 12.sp
                         )
@@ -954,7 +1285,6 @@ fun PlayHomeScreen(
                     }
                 }
 
-                // Signature FastClient Orange Play Button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1000,7 +1330,6 @@ fun PlayHomeScreen(
             }
         }
 
-        // RIGHT PANEL: FRIENDS + SERVERS + LATEST NEWS / DISCORD
         Column(
             modifier = Modifier
                 .weight(0.95f)
@@ -1012,48 +1341,80 @@ fun PlayHomeScreen(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Friends Section
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("FRIENDS", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AnshColors.OnlineDot))
-                Text("${AnshDefaults.defaultFriends.count { it.isOnline }} online", color = AnshColors.TextMuted, fontSize = 11.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("FRIENDS (${friends.size})", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(
+                    "+ Add",
+                    color = AnshColors.OrangeAccent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable { onAddFriendClick() }
+                )
             }
 
-            AnshDefaults.defaultFriends.forEach { friend ->
-                Row(
+            if (friends.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(AnshColors.CardBgElevated)
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .clickable { onAddFriendClick() }
+                        .padding(10.dp)
                 ) {
-                    AsyncImage(
-                        model = friend.headUrl,
-                        contentDescription = friend.name,
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(AnshColors.BgDark),
-                        contentScale = ContentScale.Crop
+                    Text(
+                        "No friends yet. Tap + Add to add your friends.",
+                        color = AnshColors.TextMuted,
+                        fontSize = 11.sp
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(friend.name, color = AnshColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(friend.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                friends.forEach { friend ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AnshColors.CardBgElevated)
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AsyncImage(
+                            model = friend.headUrl,
+                            contentDescription = friend.name,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(AnshColors.BgDark),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(friend.name, color = AnshColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(friend.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1)
+                        }
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (friend.isOnline) AnshColors.OnlineDot else AnshColors.OfflineDot)
-                    )
                 }
             }
 
-            // Servers Section
-            Text("SERVERS", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            servers.take(3).forEach { server ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("SERVERS", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(
+                    "+ Add",
+                    color = AnshColors.OrangeAccent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable { onAddServerClick() }
+                )
+            }
+
+            servers.take(4).forEach { server ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1081,15 +1442,14 @@ fun PlayHomeScreen(
                         }
                         Column {
                             Text(server.name, color = AnshColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text("● ${server.onlinePlayers} online", color = AnshColors.OnlineDot, fontSize = 10.sp)
+                            Text(server.address, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Icon(Icons.Rounded.PlayArrow, contentDescription = "Join", tint = AnshColors.TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
 
-            // Latest News & Discord Cape Card
-            Text("DISCORD & NEWS", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("DISCORD", color = AnshColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1144,13 +1504,16 @@ fun AddAccountGhostSlot(onClick: () -> Unit) {
 }
 
 // ==========================================
-// 2. PROFILES SCREEN
+// 2. PROFILES SCREEN (Custom Controls | Edit Control | Open Game Directory | + New Profile)
 // ==========================================
 @Composable
 fun ProfilesScreen(
     profiles: List<McProfile>,
     activeProfileIndex: Int,
     onSelectProfile: (Int) -> Unit,
+    onCustomControlsClick: () -> Unit,
+    onEditControlClick: () -> Unit,
+    onOpenGameDirClick: () -> Unit,
     onCreateProfileClick: () -> Unit,
     onToggleMod: (Int, Int) -> Unit,
     onLaunchProfile: () -> Unit
@@ -1164,22 +1527,76 @@ fun ProfilesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Profiles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(AnshColors.OrangeAccent)
-                    .clickable { onCreateProfileClick() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Text("New Profile", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                // 1. Custom Game Controls (left of Open Game Directory)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AnshColors.CardBgElevated)
+                        .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
+                        .clickable { onCustomControlsClick() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = AnshColors.OrangeGlow, modifier = Modifier.size(14.dp))
+                    Text("Custom Controls", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // 2. Edit Control (Right next to Custom Controls -> Pure Black Screen Editor)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AnshColors.CardBgElevated)
+                        .border(1.dp, AnshColors.OrangeAccent.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                        .clickable { onEditControlClick() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = AnshColors.OrangeAccent, modifier = Modifier.size(14.dp))
+                    Text("Edit Control", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // 3. Open Game Directory (left of + New Profile)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AnshColors.CardBgElevated)
+                        .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(8.dp))
+                        .clickable { onOpenGameDirClick() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AnshColors.OrangeGlow, modifier = Modifier.size(14.dp))
+                    Text("Open Game Directory", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // 4. + New Profile
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AnshColors.OrangeAccent)
+                        .clickable { onCreateProfileClick() }
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Text("New Profile", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
         Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Left: Profiles List
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1213,7 +1630,6 @@ fun ProfilesScreen(
                 }
             }
 
-            // Right: Selected Profile Mod Toggles
             Column(
                 modifier = Modifier
                     .weight(1.3f)
@@ -1248,7 +1664,11 @@ fun ProfilesScreen(
 
                 if (selected.mods.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No mods installed in this profile. Browse Explore to install mods!", color = AnshColors.TextMuted, fontSize = 12.sp)
+                        Text(
+                            "No mods in this profile yet. Use Explore or Open Game Directory to add mods.",
+                            color = AnshColors.TextMuted,
+                            fontSize = 12.sp
+                        )
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1265,7 +1685,11 @@ fun ProfilesScreen(
                             ) {
                                 Column {
                                     Text(mod.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("v${mod.version}", color = AnshColors.TextMuted, fontSize = 10.sp)
+                                    Text(
+                                        if (mod.isBundledFpsMod) "Built-in FPS Mod (${mod.version})" else "v${mod.version}",
+                                        color = if (mod.isBundledFpsMod) AnshColors.OrangeGlow else AnshColors.TextMuted,
+                                        fontSize = 10.sp
+                                    )
                                 }
                                 Switch(
                                     checked = mod.enabled,
@@ -1285,7 +1709,7 @@ fun ProfilesScreen(
 }
 
 // ==========================================
-// 3. EXPLORE SCREEN (Live Modrinth Browser)
+// 3. EXPLORE SCREEN
 // ==========================================
 @Composable
 fun ExploreScreen(
@@ -1294,10 +1718,10 @@ fun ExploreScreen(
 ) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    var projectType by remember { mutableStateOf("mod") } // mod, resourcepack, shader, modpack
+    var projectType by remember { mutableStateOf("mod") }
     var onlyInstalled by remember { mutableStateOf(false) }
-    var modsList by remember { mutableStateOf(AnshDefaults.defaultMods) }
-    var isLoading by remember { mutableStateOf(false) }
+    var modsList by remember { mutableStateOf<List<ModrinthProject>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
 
     val installedNames = activeProfile.mods.map { it.name.lowercase() }.toSet()
 
@@ -1319,7 +1743,6 @@ fun ExploreScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Top Search & Filter Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1327,7 +1750,6 @@ fun ExploreScreen(
             ) {
                 Text("Explore", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
 
-                // Search Field
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1362,7 +1784,6 @@ fun ExploreScreen(
                     )
                 }
 
-                // Active Profile Pill
                 Text(
                     text = activeProfile.name,
                     color = AnshColors.OrangeGlow,
@@ -1375,7 +1796,6 @@ fun ExploreScreen(
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 )
 
-                // Modrinth / Installed Toggle
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -1408,81 +1828,89 @@ fun ExploreScreen(
                 }
             }
 
-            // Mod Grid (FastClient 2-3 column dark cards)
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 230.dp),
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 52.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visibleList) { mod ->
-                    val isInstalled = installedNames.contains(mod.title.lowercase())
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AnshColors.CardBg)
-                            .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
+            if (isLoading) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Loading from Modrinth...", color = AnshColors.TextSecondary, fontSize = 13.sp)
+                }
+            } else if (visibleList.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No results found. Check internet or try another search.", color = AnshColors.TextMuted, fontSize = 12.sp)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 230.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 52.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(visibleList) { mod ->
+                        val isInstalled = installedNames.contains(mod.title.lowercase())
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AnshColors.CardBgElevated),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AnshColors.CardBg)
+                                .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (mod.iconUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = mod.iconUrl,
-                                    contentDescription = mod.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Extension, contentDescription = null, tint = AnshColors.OrangeAccent, modifier = Modifier.size(20.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AnshColors.CardBgElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (mod.iconUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = mod.iconUrl,
+                                        contentDescription = mod.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = AnshColors.OrangeAccent, modifier = Modifier.size(20.dp))
+                                }
                             }
-                        }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(mod.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${AnshNetwork.formatDownloads(mod.downloads)} • ${mod.author} • ${mod.loaderText}",
-                                color = AnshColors.TextMuted,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isInstalled) AnshColors.GreenBg else AnshColors.CardBgElevated)
-                                .border(
-                                    1.dp,
-                                    if (isInstalled) AnshColors.GreenInstalled.copy(alpha = 0.5f) else AnshColors.BorderSubtle,
-                                    RoundedCornerShape(6.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(mod.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${AnshNetwork.formatDownloads(mod.downloads)} • ${mod.author} • ${mod.loaderText}",
+                                    color = AnshColors.TextMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                .clickable { onInstallToggle(mod) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (isInstalled) "✓ Installed" else "Install",
-                                color = if (isInstalled) AnshColors.GreenInstalled else Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isInstalled) AnshColors.GreenBg else AnshColors.CardBgElevated)
+                                    .border(
+                                        1.dp,
+                                        if (isInstalled) AnshColors.GreenInstalled.copy(alpha = 0.5f) else AnshColors.BorderSubtle,
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable { onInstallToggle(mod) }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (isInstalled) "✓ Installed" else "Install",
+                                    color = if (isInstalled) AnshColors.GreenInstalled else Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Bottom Floating Category Pill Bar (FastClient signature)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1516,7 +1944,7 @@ fun ExploreScreen(
 }
 
 // ==========================================
-// 4. LOOKS SCREEN (Capes / Cosmetics / Skins)
+// 4. LOOKS SCREEN
 // ==========================================
 @Composable
 fun LooksScreen(
@@ -1539,7 +1967,6 @@ fun LooksScreen(
     val equippedItem = AnshDefaults.defaultLooks.firstOrNull { it.id == equippedId }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Left/Center Grid + Bottom Floating Pill
         Box(modifier = Modifier.weight(1.8f).fillMaxHeight()) {
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -1633,7 +2060,6 @@ fun LooksScreen(
                 }
             }
 
-            // Bottom Floating Switcher (Cosmetics | Skins | Capes)
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1663,7 +2089,6 @@ fun LooksScreen(
             }
         }
 
-        // Right Panel: 3D Preview
         Column(
             modifier = Modifier
                 .weight(0.95f)
@@ -1747,17 +2172,18 @@ fun LooksScreen(
 @Composable
 fun ChatScreen(
     activeAccount: McAccount,
+    friends: List<FriendStatus>,
     messages: List<ChatMessage>,
+    onAddFriendClick: () -> Unit,
     onSendMessage: (String) -> Unit,
     onOpenDiscord: () -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Left: Online Friends
         Column(
             modifier = Modifier
-                .weight(0.8f)
+                .weight(0.85f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
                 .background(AnshColors.CardBg)
@@ -1765,30 +2191,53 @@ fun ChatScreen(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Friends Chat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            AnshDefaults.defaultFriends.forEach { f ->
-                Row(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Friends", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Icon(
+                    Icons.Rounded.PersonAdd,
+                    contentDescription = "Add Friend",
+                    tint = AnshColors.OrangeAccent,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AnshColors.CardBgElevated)
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AsyncImage(
-                        model = f.headUrl,
-                        contentDescription = f.name,
-                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    Column {
-                        Text(f.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(f.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1)
+                        .size(18.dp)
+                        .clickable { onAddFriendClick() }
+                )
+            }
+
+            if (friends.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No friends added yet.", color = AnshColors.TextMuted, fontSize = 11.sp)
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(friends) { f ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AnshColors.CardBgElevated)
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AsyncImage(
+                                model = f.headUrl,
+                                contentDescription = f.name,
+                                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Column {
+                                Text(f.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(f.activity, color = AnshColors.TextMuted, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.weight(1f))
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1802,7 +2251,6 @@ fun ChatScreen(
             }
         }
 
-        // Right: Chat Room
         Column(
             modifier = Modifier
                 .weight(1.8f)
@@ -1812,32 +2260,43 @@ fun ChatScreen(
                 .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp))
                 .padding(12.dp)
         ) {
-            Text("# ansh-launcher-global", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("# ansh-launcher-chat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(messages) { msg ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (msg.isMine) AnshColors.OrangeAccent.copy(alpha = 0.14f) else AnshColors.CardBgElevated)
-                            .padding(9.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                msg.sender,
-                                color = if (msg.isMine) AnshColors.OrangeGlow else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                            Text(msg.time, color = AnshColors.TextMuted, fontSize = 10.sp)
+            if (messages.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No messages yet. Say hello or join the Discord server!",
+                        color = AnshColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(messages) { msg ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (msg.isMine) AnshColors.OrangeAccent.copy(alpha = 0.14f) else AnshColors.CardBgElevated)
+                                .padding(9.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AnshUserBadgeName(
+                                    username = msg.sender,
+                                    fontSize = 12.sp,
+                                    logoSize = 13.dp,
+                                    textColor = if (msg.isMine) AnshColors.OrangeGlow else Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(msg.time, color = AnshColors.TextMuted, fontSize = 10.sp)
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(msg.text, color = AnshColors.TextPrimary, fontSize = 12.sp)
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(msg.text, color = AnshColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
             }
@@ -1870,12 +2329,13 @@ fun ChatScreen(
 }
 
 // ==========================================
-// 6. SERVERS SCREEN
+// 6. SERVERS SCREEN (Banana SMP Default + Add/Delete Your Own)
 // ==========================================
 @Composable
 fun ServersScreen(
     servers: List<McServer>,
     onAddServerClick: () -> Unit,
+    onDeleteServer: (McServer) -> Unit,
     onJoinServer: (McServer) -> Unit,
     onOpenDiscord: () -> Unit
 ) {
@@ -1885,7 +2345,7 @@ fun ServersScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Featured Servers", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Servers", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
@@ -1925,7 +2385,11 @@ fun ServersScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
@@ -1936,20 +2400,32 @@ fun ServersScreen(
                             Text(srv.name.take(1).uppercase(), color = Color(srv.accentHex), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                         }
                         Column {
-                            Text(srv.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(srv.address, color = AnshColors.TextSecondary, fontSize = 11.sp)
-                            Text("● ${srv.onlinePlayers} players • ${srv.tag}", color = AnshColors.OnlineDot, fontSize = 10.sp)
+                            Text(srv.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            Text(srv.address, color = AnshColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(srv.tag, color = Color(srv.accentHex), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AnshColors.OrangeAccent)
-                            .clickable { onJoinServer(srv) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text("Join", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (srv.name != "Banana SMP") {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Remove",
+                                tint = AnshColors.TextMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onDeleteServer(srv) }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AnshColors.OrangeAccent)
+                                .clickable { onJoinServer(srv) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text("Join", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -1958,117 +2434,71 @@ fun ServersScreen(
 }
 
 // ==========================================
-// 7. STATISTICS SCREEN (FastClient Bar Chart + Leaderboard)
+// 7. STATISTICS SCREEN
 // ==========================================
 @Composable
 fun StatisticsScreen(
     activeAccount: McAccount,
-    sessionsPlayed: Int
+    sessionsPlayed: Int,
+    profilesCount: Int,
+    serversCount: Int
 ) {
-    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Left: KPIs + Orange Playtime Chart
-        Column(modifier = Modifier.weight(1.7f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Statistics", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Statistics", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
 
-            // 5 KPI Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AnshColors.CardBg)
-                    .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatKpi("2h 47m", "Total Playtime")
-                StatKpi("$sessionsPlayed", "Sessions")
-                StatKpi("8m", "Avg / session")
-                StatKpi("4d", "Active Days")
-                StatKpi("4d", "Streak")
-            }
-
-            // Orange Bar Chart Card
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AnshColors.CardBg)
-                    .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Playtime Activity", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Last 7 Days", color = AnshColors.OrangeAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(130.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    val maxMin = AnshDefaults.playtimeBars.maxOf { it.minutes }.coerceAtLeast(1)
-                    AnshDefaults.playtimeBars.forEach { day ->
-                        val ratio = day.minutes.toFloat() / maxMin.toFloat()
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .height((95f * ratio).dp.coerceAtLeast(8.dp))
-                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                    .background(AnshColors.OrangeAccent)
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(day.label, color = AnshColors.TextMuted, fontSize = 10.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Right: Playtime Leaderboard
-        Column(
+        Row(
             modifier = Modifier
-                .weight(0.95f)
-                .fillMaxHeight()
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(AnshColors.CardBg)
                 .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Playtime • All Time", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(AnshDefaults.leaderboard) { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AnshColors.CardBgElevated)
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("#${row.rank}  ${row.name}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        Text(row.playtimeText, color = AnshColors.TextSecondary, fontSize = 11.sp)
-                    }
+            StatKpi("$sessionsPlayed", "Sessions Launched")
+            StatKpi("$profilesCount", "Saved Profiles")
+            StatKpi("$serversCount", "Saved Servers")
+            StatKpi("Active", "Ansh Badge")
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(AnshColors.CardBg)
+                .border(1.dp, AnshColors.BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Player Profile", color = AnshColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AnshColors.OrangeAccent.copy(alpha = 0.14f))
+                        .border(1.dp, AnshColors.OrangeAccent, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnshUserBadgeName(
+                        username = activeAccount.username,
+                        fontSize = 15.sp,
+                        logoSize = 18.dp,
+                        textColor = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text("$sessionsPlayed sessions", color = AnshColors.OrangeGlow, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
-            // Current User Pinned Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(AnshColors.OrangeAccent.copy(alpha = 0.16f))
-                    .border(1.dp, AnshColors.OrangeAccent, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("You • ${activeAccount.username}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                Text("2h 47m", color = AnshColors.OrangeGlow, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            }
+            Text(
+                "Live playtime tracking will automatically record once the game engine starts launching sessions.",
+                color = AnshColors.TextMuted,
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -2082,7 +2512,7 @@ fun StatKpi(value: String, label: String) {
 }
 
 // ==========================================
-// 8. STORE SCREEN (Free Rewards + Discord Cape)
+// 8. STORE SCREEN
 // ==========================================
 @Composable
 fun StoreScreen(
@@ -2093,7 +2523,6 @@ fun StoreScreen(
         Text("Ansh Store & Free Rewards", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            // Discord Cape Free Claim Card
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -2105,7 +2534,7 @@ fun StoreScreen(
             ) {
                 Text("FREE REWARD", color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 Text("Official Discord Cape", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                Text("Join our official Discord server to unlock and equip the exclusive Discord Cape.", color = AnshColors.TextSecondary, fontSize = 12.sp)
+                Text("Join our official Discord server to unlock and equip the Discord Cape.", color = AnshColors.TextSecondary, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
@@ -2118,7 +2547,6 @@ fun StoreScreen(
                 }
             }
 
-            // Ansh Signature Cape Card
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -2147,7 +2575,7 @@ fun StoreScreen(
 }
 
 // ==========================================
-// 9. SETTINGS SCREEN (Mobile Performance + JVM)
+// 9. SETTINGS SCREEN
 // ==========================================
 @Composable
 fun SettingsScreen(
@@ -2176,7 +2604,6 @@ fun SettingsScreen(
             )
         }
 
-        // RAM Allocation Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2201,7 +2628,6 @@ fun SettingsScreen(
             )
         }
 
-        // Renderer & Java Runtime Selector
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
@@ -2258,7 +2684,6 @@ fun SettingsScreen(
             }
         }
 
-        // Performance Switches
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2269,8 +2694,8 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SettingsToggleRow(
-                title = "FPS Boost Mode (Sodium + G1GC)",
-                subtitle = "Optimizes frame pacing and lowers lag spikes on mobile",
+                title = "Ansh Sodium FPS Boost (1.21 - 1.21.11)",
+                subtitle = "Uses your bundled Ansh Sodium optimization mod on supported Fabric profiles",
                 checked = settings.fpsBoostMode,
                 onCheckedChange = { onSettingsChange(settings.copy(fpsBoostMode = it)) }
             )
