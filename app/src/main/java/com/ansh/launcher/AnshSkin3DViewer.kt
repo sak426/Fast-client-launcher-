@@ -33,6 +33,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 enum class SkinPose(val label: String) {
@@ -129,7 +130,7 @@ object AnshSkinLoader {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AnshLauncher/1.0.5")
+                setRequestProperty("User-Agent", "AnshLauncher/1.0.6")
             }
             if (conn.responseCode == 200) {
                 val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -451,7 +452,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.05f
                     rightLegX = -swing
                     leftLegX = swing
-                    capeAngleX = 0.30f + (sin(animTime * 4.4f) * 0.07f)
+                    capeAngleX = 0.36f + (sin(animTime * 4.4f) * 0.07f)
                 }
                 SkinPose.WAVE -> {
                     rightArmX = -2.15f
@@ -460,7 +461,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.18f + sin(animTime * 1.5f) * 0.03f
+                    capeAngleX = 0.24f + sin(animTime * 1.5f) * 0.03f
                 }
                 SkinPose.IDLE -> {
                     val breath = sin(animTime * 1.2f) * 0.05f
@@ -470,7 +471,7 @@ fun AnshSkin3DViewer(
                     leftArmZ = -0.06f - breath * 0.3f
                     rightLegX = 0f
                     leftLegX = 0f
-                    capeAngleX = 0.20f + sin(animTime * 1.4f) * 0.03f
+                    capeAngleX = 0.26f + sin(animTime * 1.4f) * 0.03f
                 }
             }
 
@@ -488,13 +489,13 @@ fun AnshSkin3DViewer(
             addCuboid(4f, 12f, 4f, Vec3(-2f, 2f, 0f), Vec3(0f, 6f, 0f), rightLegX, 0f, skinPack.rightLeg, biasZ = 0.05f)
             addCuboid(4f, 12f, 4f, Vec3(2f, 2f, 0f), Vec3(0f, 6f, 0f), leftLegX, 0f, skinPack.leftLeg, biasZ = 0.05f)
 
-            // Clean 2-sided Cape hanging behind torso (no side-slab clipping)
+            // Cape anchored behind torso with depth guard so it never cuts across front skin
             if (capeBitmap != null) {
-                val hw = 4.6f
+                val hw = 4.5f
                 val h = 14.5f
                 val cX = cos(capeAngleX)
                 val sX = sin(capeAngleX)
-                val pivot = Vec3(0f, -9.8f, -2.5f)
+                val pivot = Vec3(0f, -9.8f, -3.4f)
 
                 fun capePt(lx: Float, ly: Float, lz: Float): Vec3 {
                     val y1 = ly * cX - lz * sX
@@ -502,20 +503,24 @@ fun AnshSkin3DViewer(
                     return transformGlobal(Vec3(pivot.x + lx, pivot.y + y1, pivot.z + z1))
                 }
 
-                val cBackTL = capePt(-hw, 0f, -0.35f)
-                val cBackTR = capePt(+hw, 0f, -0.35f)
-                val cBackBR = capePt(+hw, h, -0.35f)
-                val cBackBL = capePt(-hw, h, -0.35f)
+                val cTL = capePt(-hw, 0f, -0.5f)
+                val cTR = capePt(+hw, 0f, -0.5f)
+                val cBR = capePt(+hw, h, -0.5f)
+                val cBL = capePt(-hw, h, -0.5f)
 
-                val cFrontTL = capePt(-hw, 0f, +0.05f)
-                val cFrontTR = capePt(+hw, 0f, +0.05f)
-                val cFrontBR = capePt(+hw, h, +0.05f)
-                val cFrontBL = capePt(-hw, h, +0.05f)
+                val p0 = project(cTL)
+                val p1 = project(cTR)
+                val p2 = project(cBR)
+                val p3 = project(cBL)
 
-                // Back face (visible when rotated to back)
-                addFace(cBackTR, cBackTL, cBackBL, cBackBR, capeBitmap, 0.96f, biasZ = -0.25f)
-                // Inner face (facing torso)
-                addFace(cFrontTL, cFrontTR, cFrontBR, cFrontBL, capeBitmap, 0.78f, biasZ = -0.20f)
+                val backNormal = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x)
+                val bodyBackZ = transformGlobal(Vec3(0f, -4f, -2.1f)).z
+                val capeZ = ((cTL.z + cTR.z + cBL.z + cBR.z) * 0.25f)
+
+                if (capeZ <= bodyBackZ + 1.2f || backNormal < 0f) {
+                    val sortZ = min(bodyBackZ - 0.8f, capeZ - 0.6f)
+                    quads.add(RenderQuad(p0, p1, p2, p3, sortZ, capeBitmap, 0.98f))
+                }
             }
 
             quads.sortBy { it.avgZ }
