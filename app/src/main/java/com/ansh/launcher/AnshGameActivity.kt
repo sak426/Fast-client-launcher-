@@ -1,14 +1,18 @@
 package com.ansh.launcher
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,14 +68,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,6 +164,7 @@ private fun AnshGameScreen(
     onExitGame: () -> Unit
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val savedState = remember { AnshStorage.loadState(context) }
     val presets = remember {
         savedState.controlPresets.ifEmpty { AnshControlDefaults.defaultPresets() }
@@ -168,6 +178,7 @@ private fun AnshGameScreen(
     var surfaceReady by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var virtualMouseOn by remember { mutableStateOf(true) }
+    var inMenuMode by remember { mutableStateOf(false) }
     var mouseSpeed by remember { mutableFloatStateOf(1.15f) }
     var mouseX by remember { mutableFloatStateOf(0.5f) }
     var mouseY by remember { mutableFloatStateOf(0.5f) }
@@ -178,14 +189,57 @@ private fun AnshGameScreen(
     var showFpsOverlay by remember { mutableStateOf(false) }
     var showExitDialog by remember { mutableStateOf(false) }
 
+    // Active states for toggleable buttons & open drawers
+    val toggledButtons = remember { mutableStateMapOf<String, Boolean>() }
+    val openDrawers = remember { mutableStateMapOf<String, Boolean>() }
+
     var fpsCounter by remember { mutableIntStateOf(60) }
-    var engineStatus by remember { mutableStateOf("Initializing Surface...") }
     val engineLogs = remember { mutableStateListOf<String>() }
     var runningProcess by remember { mutableStateOf<Process?>(null) }
 
     fun pushLog(line: String) {
         engineLogs.add(line)
         if (engineLogs.size > 100) engineLogs.removeAt(0)
+    }
+
+    fun toggleSoftKeyboard() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+        pushLog("[Input] Toggled Android Keyboard")
+    }
+
+    fun dispatchButtonKeys(btn: ControlButtonData, pressed: Boolean) {
+        val keys = btn.effectiveKeyCodes()
+        if (keys.isEmpty()) return
+
+        for (code in keys) {
+            when (code) {
+                "MOUSE_TOGGLE" -> if (pressed) {
+                    virtualMouseOn = !virtualMouseOn
+                    Toast.makeText(context, if (virtualMouseOn) "Mouse ON" else "Mouse OFF", Toast.LENGTH_SHORT).show()
+                }
+                "TOGGLE_CONTROLS" -> if (pressed) {
+                    controlsVisible = !controlsVisible
+                }
+                "KEYBOARD" -> if (pressed) {
+                    toggleSoftKeyboard()
+                }
+                "MOUSE_PRI" -> pushLog("[Mouse] Left Click ${if (pressed) "DOWN" else "UP"}")
+                "MOUSE_SEC" -> pushLog("[Mouse] Right Click ${if (pressed) "DOWN" else "UP"}")
+                "MOUSE_MID" -> pushLog("[Mouse] Middle Click ${if (pressed) "DOWN" else "UP"}")
+                "SCROLL_UP" -> if (pressed) pushLog("[Mouse] Scroll UP")
+                "SCROLL_DOWN" -> if (pressed) pushLog("[Mouse] Scroll DOWN")
+                "KEY_ESC" -> if (pressed) {
+                    inMenuMode = !inMenuMode
+                    pushLog("[Key] ESC (${if (inMenuMode) "Menu" else "Game"})")
+                }
+                "KEY_E" -> if (pressed) {
+                    inMenuMode = !inMenuMode
+                    pushLog("[Key] Inventory (${if (inMenuMode) "Menu" else "Game"})")
+                }
+                else -> pushLog("[Key] $code ${if (pressed) "DOWN" else "UP"}")
+            }
+        }
     }
 
     BackHandler {
@@ -227,7 +281,6 @@ private fun AnshGameScreen(
         val clientJar = File(clientJarPath)
 
         if (javaBin.exists() && javaBin.canExecute() && clientJar.exists()) {
-            engineStatus = "Running JVM ($mcVersion)"
             pushLog("[JVM] Starting ${javaBin.absolutePath} -Xmx${settings.ramMb}M ...")
             withContext(Dispatchers.IO) {
                 try {
@@ -255,15 +308,12 @@ private fun AnshGameScreen(
                         lines.forEach { line -> pushLog("[MC] $line") }
                     }
                     val exitCode = proc.waitFor()
-                    engineStatus = "JVM exited (code $exitCode)"
                     pushLog("[JVM] Process exited with code $exitCode")
                 } catch (e: Exception) {
-                    engineStatus = "JVM Error"
                     pushLog("[Error] ${e.message ?: "Failed to start JVM process"}")
                 }
             }
         } else {
-            engineStatus = "Standalone Engine Ready • Controls Active"
             pushLog("[AnshGame] Client JAR: ${if (clientJar.exists()) clientJar.name else "Not found"}")
             pushLog("[AnshGame] JRE Binary: ${if (javaBin.exists()) "Found" else "Pending JRE/Native .so bundle"}")
             pushLog("[AnshGame] Active Controlmap: ${activePreset.name}")
@@ -278,8 +328,8 @@ private fun AnshGameScreen(
                 if (virtualMouseOn) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        mouseX = (mouseX + (drag.x * mouseSpeed) / size.width.toFloat()).coerceIn(0.0f, 0.98f)
-                        mouseY = (mouseY + (drag.y * mouseSpeed) / size.height.toFloat()).coerceIn(0.0f, 0.98f)
+                        mouseX = (mouseX + (drag.x * mouseSpeed) / size.width.toFloat()).coerceIn(0f, 0.98f)
+                        mouseY = (mouseY + (drag.y * mouseSpeed) / size.height.toFloat()).coerceIn(0f, 0.98f)
                     }
                 }
             }
@@ -306,7 +356,7 @@ private fun AnshGameScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Optional FPS Pill (OFF by default, tucked cleanly in bottom-left when toggled ON)
+        // 2. Optional FPS Pill (OFF by default)
         if (showFpsOverlay) {
             Row(
                 modifier = Modifier
@@ -323,20 +373,17 @@ private fun AnshGameScreen(
             }
         }
 
-        // 3. MJLauncher-Style Custom Control Overlay
-        if (controlsVisible) {
-            activePreset.buttons.forEach { btn ->
+        // 3. Full Custom Control Overlay (respects visibility, toggle, swipe, pass-through, drawers, bgImage, radius, border)
+        activePreset.buttons.forEach { btn ->
+            val isToggleControlsBtn = btn.effectiveKeyCodes().contains("TOGGLE_CONTROLS")
+            val visibleByMode = if (inMenuMode) btn.displayInMenu else btn.displayInGame
+            val shouldRender = (controlsVisible || isToggleControlsBtn) && visibleByMode
+
+            if (shouldRender) {
                 val wPx = with(density) { btn.widthDp.dp.toPx() }
                 val hPx = with(density) { btn.heightDp.dp.toPx() }
-                val isMouseBtn = btn.keyCode == "MOUSE_TOGGLE"
-                val isPressedState = remember(btn.id) { mutableStateOf(false) }
-
-                val shape = if (btn.controlType == "JOYSTICK") CircleShape else RoundedCornerShape(10.dp)
-                val borderColor = when {
-                    isMouseBtn && virtualMouseOn -> AnshColors.OrangeAccent
-                    isPressedState.value -> AnshColors.OrangeAccent
-                    else -> AnshColors.OrangeAccent.copy(alpha = 0.6f)
-                }
+                val posX = (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f))
+                val posY = (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f))
 
                 if (btn.controlType == "JOYSTICK") {
                     var knobX by remember(btn.id) { mutableFloatStateOf(0f) }
@@ -344,16 +391,11 @@ private fun AnshGameScreen(
 
                     Box(
                         modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
-                                    (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
-                                )
-                            }
+                            .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
                             .size(btn.widthDp.dp, btn.heightDp.dp)
                             .clip(CircleShape)
                             .background(Color(btn.bgColorHex).copy(alpha = btn.opacity * 0.7f))
-                            .border(1.5.dp, borderColor, CircleShape)
+                            .border(btn.borderWidthDp.dp, Color(btn.borderColorHex), CircleShape)
                             .pointerInput(btn.id) {
                                 detectDragGestures(
                                     onDragEnd = { knobX = 0f; knobY = 0f },
@@ -373,66 +415,91 @@ private fun AnshGameScreen(
                                 .size((btn.widthDp * 0.42f).dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.8f))
-                                .border(1.5.dp, AnshColors.OrangeAccent, CircleShape)
+                                .border(1.5.dp, Color(btn.borderColorHex), CircleShape)
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (btn.xFraction * screenW).coerceIn(0f, (screenW - wPx).coerceAtLeast(0f)).roundToInt(),
-                                    (btn.yFraction * screenH).coerceIn(0f, (screenH - hPx).coerceAtLeast(0f)).roundToInt()
-                                )
+                    val isDrawer = btn.controlType == "DRAWER"
+                    val drawerOpen = openDrawers[btn.id] == true
+                    val isToggledOn = toggledButtons[btn.id] == true
+                    val isMouseBtn = btn.effectiveKeyCodes().contains("MOUSE_TOGGLE")
+
+                    OverlayControlButton(
+                        btn = btn,
+                        posX = posX,
+                        posY = posY,
+                        isHighlighted = isToggledOn || (isMouseBtn && virtualMouseOn) || (isDrawer && drawerOpen),
+                        labelText = if (isDrawer) "${btn.label} ${if (drawerOpen) "▴" else "▾"}" else btn.label,
+                        onPressDown = {
+                            if (isDrawer) {
+                                openDrawers[btn.id] = !drawerOpen
+                            } else if (btn.isToggle) {
+                                val next = !isToggledOn
+                                toggledButtons[btn.id] = next
+                                dispatchButtonKeys(btn, next)
+                            } else {
+                                dispatchButtonKeys(btn, true)
                             }
-                            .size(btn.widthDp.dp, btn.heightDp.dp)
-                            .clip(shape)
-                            .background(
-                                if (isPressedState.value || (isMouseBtn && virtualMouseOn)) {
-                                    AnshColors.OrangeAccent.copy(alpha = 0.32f)
-                                } else {
-                                    Color(btn.bgColorHex).copy(alpha = btn.opacity)
+                        },
+                        onPressUp = {
+                            if (!isDrawer && !btn.isToggle) {
+                                dispatchButtonKeys(btn, false)
+                            }
+                        },
+                        onPassThroughDrag = { dx, dy ->
+                            if (btn.passThrough && virtualMouseOn) {
+                                mouseX = (mouseX + (dx * mouseSpeed) / screenW).coerceIn(0f, 0.98f)
+                                mouseY = (mouseY + (dy * mouseSpeed) / screenH).coerceIn(0f, 0.98f)
+                            }
+                        }
+                    )
+
+                    // Render Drawer Sub-Buttons if open
+                    if (isDrawer && drawerOpen) {
+                        val gapPx = with(density) { 4.dp.toPx() }
+                        btn.drawerButtons.forEachIndexed { idx, sub ->
+                            val subW = with(density) { sub.widthDp.dp.toPx() }
+                            val subH = with(density) { sub.heightDp.dp.toPx() }
+                            val step = idx + 1
+                            val (sx, sy) = when (btn.drawerOrientation) {
+                                "UP" -> posX to (posY - step * (subH + gapPx))
+                                "LEFT" -> (posX - step * (subW + gapPx)) to posY
+                                "RIGHT" -> (posX + step * (subW + gapPx)) to posY
+                                else -> posX to (posY + step * (subH + gapPx)) // DOWN / FREE
+                            }
+                            val subToggled = toggledButtons[sub.id] == true
+                            OverlayControlButton(
+                                btn = sub,
+                                posX = sx.coerceIn(0f, (screenW - subW).coerceAtLeast(0f)),
+                                posY = sy.coerceIn(0f, (screenH - subH).coerceAtLeast(0f)),
+                                isHighlighted = subToggled,
+                                labelText = sub.label,
+                                onPressDown = {
+                                    if (sub.isToggle) {
+                                        val next = !subToggled
+                                        toggledButtons[sub.id] = next
+                                        dispatchButtonKeys(sub, next)
+                                    } else {
+                                        dispatchButtonKeys(sub, true)
+                                    }
+                                },
+                                onPressUp = {
+                                    if (!sub.isToggle) dispatchButtonKeys(sub, false)
+                                },
+                                onPassThroughDrag = { dx, dy ->
+                                    if (sub.passThrough && virtualMouseOn) {
+                                        mouseX = (mouseX + (dx * mouseSpeed) / screenW).coerceIn(0f, 0.98f)
+                                        mouseY = (mouseY + (dy * mouseSpeed) / screenH).coerceIn(0f, 0.98f)
+                                    }
                                 }
                             )
-                            .border(1.2.dp, borderColor, shape)
-                            .pointerInput(btn.id) {
-                                detectTapGestures(
-                                    onPress = {
-                                        isPressedState.value = true
-                                        tryAwaitRelease()
-                                        isPressedState.value = false
-                                    },
-                                    onTap = {
-                                        when (btn.keyCode) {
-                                            "MOUSE_TOGGLE" -> {
-                                                virtualMouseOn = !virtualMouseOn
-                                                Toast.makeText(
-                                                    context,
-                                                    if (virtualMouseOn) "Mouse ON" else "Mouse OFF",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                            "KEY_ESC" -> showDrawerMenu = true
-                                            else -> pushLog("[Input] ${btn.label} (${btn.keyCode})")
-                                        }
-                                    }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = btn.label,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
+                        }
                     }
                 }
             }
         }
 
-        // 4. Tiny MJLauncher / Pojav-style Cogwheel Settings Button (Top-Center, non-intrusive)
+        // 4. Tiny Floating Cogwheel Button (Top-Center, non-intrusive)
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -452,7 +519,7 @@ private fun AnshGameScreen(
             )
         }
 
-        // 5. Real PC / MJLauncher Arrow Mouse Pointer
+        // 5. Sharp PC Arrow Mouse Pointer
         if (virtualMouseOn) {
             Canvas(
                 modifier = Modifier
@@ -507,7 +574,7 @@ private fun AnshGameScreen(
             }
         }
 
-        // 7. MJLauncher / Pojav-Style Right-Side In-Game Drawer Menu
+        // 7. Right-Side In-Game Drawer Menu
         if (showDrawerMenu) {
             Box(
                 modifier = Modifier
@@ -547,6 +614,7 @@ private fun AnshGameScreen(
 
                     DrawerToggleItem("Show Controls", controlsVisible) { controlsVisible = it }
                     DrawerToggleItem("Virtual Mouse", virtualMouseOn) { virtualMouseOn = it }
+                    DrawerToggleItem("Menu Visibility Mode", inMenuMode) { inMenuMode = it }
                     DrawerToggleItem("Show FPS & RAM", showFpsOverlay) { showFpsOverlay = it }
                     DrawerToggleItem("Log Output", showLogsOverlay) { showLogsOverlay = it }
 
@@ -596,7 +664,6 @@ private fun AnshGameScreen(
         }
     }
 
-    // Switch Controlmap Dialog
     if (showControlPicker) {
         AlertDialog(
             onDismissRequest = { showControlPicker = false },
@@ -657,6 +724,96 @@ private fun AnshGameScreen(
                     Text("Cancel", color = AnshColors.OrangeAccent)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun OverlayControlButton(
+    btn: ControlButtonData,
+    posX: Float,
+    posY: Float,
+    isHighlighted: Boolean,
+    labelText: String,
+    onPressDown: () -> Unit,
+    onPressUp: () -> Unit,
+    onPassThroughDrag: (Float, Float) -> Unit
+) {
+    var isPressed by remember(btn.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(btn.cornerRadiusDp.dp)
+    val bgBitmap = remember(btn.bgImagePath) {
+        btn.bgImagePath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
+            .size(btn.widthDp.dp, btn.heightDp.dp)
+            .clip(shape)
+            .background(
+                if (isPressed || isHighlighted) {
+                    AnshColors.OrangeAccent.copy(alpha = (btn.opacity * 0.55f).coerceIn(0.25f, 0.85f))
+                } else {
+                    Color(btn.bgColorHex).copy(alpha = btn.opacity)
+                }
+            )
+            .border(
+                width = btn.borderWidthDp.dp,
+                color = if (isPressed || isHighlighted) AnshColors.OrangeAccent else Color(btn.borderColorHex),
+                shape = shape
+            )
+            .pointerInput(btn.id, btn.isToggle, btn.isSwipeable, btn.passThrough) {
+                if (btn.passThrough || btn.isSwipeable) {
+                    detectDragGestures(
+                        onDragStart = {
+                            isPressed = true
+                            onPressDown()
+                        },
+                        onDragEnd = {
+                            isPressed = false
+                            onPressUp()
+                        },
+                        onDragCancel = {
+                            isPressed = false
+                            onPressUp()
+                        }
+                    ) { change, drag ->
+                        change.consume()
+                        onPassThroughDrag(drag.x, drag.y)
+                    }
+                } else {
+                    detectTapGestures(
+                        onPress = {
+                            isPressed = true
+                            onPressDown()
+                            tryAwaitRelease()
+                            isPressed = false
+                            onPressUp()
+                        }
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (bgBitmap != null) {
+            Image(
+                bitmap = bgBitmap,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = btn.opacity
+            )
+        }
+        Text(
+            text = labelText,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
