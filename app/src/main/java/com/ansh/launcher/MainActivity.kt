@@ -1,5 +1,6 @@
 package com.ansh.launcher
 
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.widget.Toast
@@ -323,13 +324,29 @@ fun AnshLauncherApp() {
                 context = context,
                 profile = activeProfile
             ) { progress ->
-                launchProgress = progress
+                val scaled = (progress.percent * 0.70f).coerceIn(0f, 0.70f)
+                launchProgress = progress.copy(percent = scaled, isComplete = false)
                 if (launchLogs.lastOrNull() != progress.logLine) {
                     launchLogs = (launchLogs + progress.logLine).takeLast(80)
                 }
             }
 
             if (prepared != null) {
+                val runtime = AnshRuntimeManager.ensureRuntimeReady(
+                    context = context,
+                    settings = settings
+                ) { ratio, msg ->
+                    val mapped = (0.70f + ratio * 0.28f).coerceIn(0.70f, 0.98f)
+                    launchProgress = LaunchProgress(
+                        percent = mapped,
+                        stageTitle = "Preparing Standalone Runtime...",
+                        logLine = msg
+                    )
+                    if (launchLogs.lastOrNull() != msg) {
+                        launchLogs = (launchLogs + msg).takeLast(80)
+                    }
+                }
+
                 sessionsCount += 1
                 val spec = AnshGameEngine.buildLaunchSpec(
                     context = context,
@@ -338,21 +355,31 @@ fun AnshLauncherApp() {
                     settings = settings,
                     controlPreset = activeControlPreset
                 )
-                val manifestFile = AnshGameEngine.writeLaunchManifest(context, spec)
-                val handedOff = AnshGameEngine.tryLaunchExternalRuntime(context, spec)
+                AnshGameEngine.writeLaunchManifest(context, spec)
+
+                launchProgress = LaunchProgress(
+                    percent = 1.0f,
+                    stageTitle = "Opening Game Window...",
+                    logLine = "[AnshEngine] Launching standalone AnshGameActivity...",
+                    isComplete = true
+                )
+                launchLogs = (launchLogs + "[AnshEngine] Opening Game Window...").takeLast(80)
 
                 val serverPrefix = if (serverAddress != null) "Server: $serverAddress • " else ""
-                val sodiumNote = if (spec.bundledSodiumReady) " • Sodium ready" else ""
-                launchBannerText = if (handedOff) {
-                    "${serverPrefix}Launched runtime for ${activeProfile.name}$sodiumNote"
-                } else {
-                    "${serverPrefix}Client JAR & Manifest ready (${manifestFile.name})$sodiumNote"
+                launchBannerText = "${serverPrefix}Launched ${activeProfile.name} (${if (runtime != null) "Standalone" else "Ready"})"
+
+                val intent = Intent(context, AnshGameActivity::class.java).apply {
+                    putExtra(AnshGameActivity.EXTRA_PROFILE_NAME, activeProfile.name)
+                    putExtra(AnshGameActivity.EXTRA_MC_VERSION, activeProfile.mcVersion)
+                    putExtra(AnshGameActivity.EXTRA_LOADER, activeProfile.loader)
+                    putExtra(AnshGameActivity.EXTRA_CLIENT_JAR, prepared.clientJar.absolutePath)
+                    putExtra(AnshGameActivity.EXTRA_USERNAME, activeAccount.username)
+                    if (!serverAddress.isNullOrBlank()) {
+                        putExtra(AnshGameActivity.EXTRA_SERVER_ADDR, serverAddress)
+                    }
                 }
-                launchLogs = (launchLogs + "[AnshEngine] $launchBannerText").takeLast(80)
-                Toast.makeText(context, launchBannerText, Toast.LENGTH_LONG).show()
-                if (handedOff) {
-                    isLaunchingGame = false
-                }
+                isLaunchingGame = false
+                context.startActivity(intent)
             }
         }
     }
